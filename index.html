@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.11.27-a">
+<meta name="app-version" content="2026.11.27-c">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -549,6 +549,15 @@
   #libSheet .sbtn.alt{margin-top:10px;background:var(--raise);color:var(--soft);font-weight:600;font-size:14px}
   #updMsg{min-height:1.4em;margin:12px 2px 0;color:var(--soft);font-size:13px;line-height:1.5}
   #libNote{margin:14px 2px 0;color:var(--dim);font-size:12px;line-height:1.6}
+  #bkRow{margin-top:16px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)}
+  #diag{margin-top:14px;font-size:13px;color:var(--soft)}
+  #diag summary{cursor:pointer;color:var(--mut);font-weight:600;padding:6px 2px}
+  #diag .dv{margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--raise)}
+  #diag .dv b{display:block;color:var(--soft);font-size:12.5px;margin-bottom:6px}
+  #diag .dv code{color:var(--dim);font-size:11.5px}
+  #diag input[type=file]{width:100%;font-size:14px;color:var(--soft)}
+  #diagLog{width:100%;min-height:120px;margin-top:8px;border-radius:10px;border:0;padding:10px;background:#0e0e10;color:var(--soft);font:11.5px/1.5 ui-monospace,Menlo,monospace;resize:vertical}
+  #bkMsg{min-height:1.4em;margin:12px 2px 0;color:var(--soft);font-size:13px;line-height:1.5}
   #libSheet .close,#libLooks .close{display:block;margin:18px auto 0;height:40px;padding:0 22px;border-radius:999px;color:var(--mut);font-weight:600}
   /* selección */
   #libSelX,#libSelN,#libSelAll,#libBar{display:none}
@@ -871,7 +880,20 @@
       <button type="button" class="sbtn" id="btnUpd"><svg class="ic s"><use href="#i-reset"/></svg>Buscar actualización</button>
       <button type="button" class="sbtn alt" id="btnForce">Descargar de nuevo la app</button>
       <p id="updMsg" role="status" aria-live="polite"></p>
-      <p id="libNote">Actualizar no toca tus fotos ni sus ajustes. Las fotos se guardan solo en este dispositivo, dentro de la app: no se sube nada. Si borras los datos de la web en los ajustes del navegador o quitas el icono de la pantalla de inicio, se pierden. Úsala siempre desde el mismo sitio (el icono o la pestaña), porque cada uno guarda lo suyo.</p>
+      <div id="bkRow">
+        <button type="button" class="sbtn alt" id="btnBkExp">Guardar copia de seguridad</button>
+        <button type="button" class="sbtn alt" id="btnBkImp">Restaurar copia de seguridad</button>
+        <input type="file" id="bkFile" multiple hidden>
+        <p id="bkMsg" role="status" aria-live="polite"></p>
+      </div>
+      <details id="diag">
+        <summary>Diagnóstico del selector de fotos (¿llega el RAW o un JPG?)</summary>
+        <p>Elige <b>la misma foto ProRAW</b> en cada variante. Después repite todo cambiando en el selector de Fotos <b>Opciones → Formato</b> (Automático, Actual, Más compatible). Cada elección añade una línea abajo; cuando acabes, toca «Copiar resultados» y pégamelos.</p>
+        <div id="diagVars"></div>
+        <textarea id="diagLog" readonly placeholder="Aquí aparecerán los resultados"></textarea>
+        <button type="button" class="sbtn alt" id="diagCopy">Copiar resultados</button>
+      </details>
+      <p id="libNote">Actualizar no toca tus fotos ni sus ajustes. Las fotos se guardan solo en este dispositivo, dentro de la app: no se sube nada. Si borras los datos de la web en los ajustes del navegador o quitas el icono de la pantalla de inicio, se pierden. Úsala siempre desde el mismo sitio (el icono o la pestaña), porque cada uno guarda lo suyo. Guarda de vez en cuando una copia de seguridad (fotos originales, ajustes y capas en un solo archivo) y restáurala si algún día se vaciara la galería.</p>
       <button type="button" class="close" id="libSheetClose">Cerrar</button>
     </div>
   </div>
@@ -4242,7 +4264,7 @@ async function loadFileCore(file){
   if (dng) src.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(dng.preview.data.buffer, dng.preview.data.byteOffset, dng.preview.data.byteLength), dng.preview.width, dng.preview.height), 0, 0);
   else src.getContext('2d').drawImage(bmp, 0, 0, w, h);
   imgStats = computeImgStats(src);
-  scaledNote = rawNote + (k < 1 ? (kpx < k0 ? ' (reducida: el iPhone no admite imágenes tan grandes)' : ' (reducida al máximo de tu GPU)') : '');
+  scaledNote = ' · ' + (file.name || 'archivo') + ' (' + libBytes(file.size || 0) + ')' + rawNote + (k < 1 ? (kpx < k0 ? ' (reducida: el iPhone no admite imágenes tan grandes)' : ' (reducida al máximo de tu GPU)') : '');
   texW = w; texH = h;
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -6620,6 +6642,160 @@ if (/^https?:$/.test(location.protocol)) setTimeout(() => { if (navigator.onLine
   catch (e) { libOK = false; console.warn('Galería no disponible', e); libEl.hidden = true; return; }
   if (!hasImage) libShow(); else libRender();
   libBackfillSoon(2500);
+})();
+
+
+/* ====================== COPIA DE SEGURIDAD DE LA GALERÍA ======================
+   Un archivo «.efotos» con todo: ficha y miniatura, archivo original, capas, vista previa, ajustes y máscara del pincel.
+   Formato: 8 bytes «EFOTOS01» + 4 bytes (tamaño de la cabecera, little-endian) + cabecera JSON + los bloques de datos uno detrás de otro.
+   Si la galería es grande se reparte en varios archivos (~400 MB cada uno) para no agotar la memoria del móvil. Al restaurar se añaden solo las fotos que faltan. */
+const BK_MAGIC = 'EFOTOS01', BK_PART = 400 * 1048576;
+let bkBusy = false;
+const bkMsg = t => { document.getElementById('bkMsg').textContent = t || ''; };
+function bkLock(on){ bkBusy = on; ['btnBkExp', 'btnBkImp'].forEach(i => { document.getElementById(i).disabled = on; }); }
+function bkDownload(f){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 180000);
+}
+async function bkDeliver(files){
+  if (mqCoarse.matches && navigator.share && navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return;
+      toast('Copia lista', { label: 'Guardar', ms: 0, fn: () => navigator.share({ files }).catch(err => { if (!err || err.name !== 'AbortError') files.forEach(bkDownload); }) });
+      return;
+    }
+  }
+  for (let i = 0; i < files.length; i++) { bkDownload(files[i]); if (i < files.length - 1) await new Promise(r => setTimeout(r, 1000)); }
+}
+async function bkExport(){
+  if (bkBusy || !libOK) return;
+  bkLock(true);
+  try {
+    bkMsg('Preparando la copia…');
+    try { await libFlush(true); } catch (e) {}
+    const [metas, states, files] = await libTx(['meta', 'state', 'files'], 'readonly', (m, s, f) => [m.getAll(), s.getAll(), f.getAll()]);
+    if (!metas || !metas.length) { bkMsg('No hay fotos en la galería que guardar.'); return; }
+    const stBy = new Map((states || []).map(s => [s.id, s])), flBy = new Map();
+    (files || []).forEach(f => { const pid = String(f.id).split('/')[0]; if (!flBy.has(pid)) flBy.set(pid, []); flBy.get(pid).push(f); });
+    metas.sort((a, b) => (a.added || 0) - (b.added || 0));
+    const groups = []; let cur = null, total = 0;
+    for (const meta of metas) {
+      const sz = (flBy.get(meta.id) || []).reduce((n, f) => n + (f.blob ? f.blob.size : 0), 0);
+      if (!cur || (cur.items.length && cur.size + sz > BK_PART)) { cur = { size: 0, items: [] }; groups.push(cur); }
+      cur.items.push(meta); cur.size += sz; total += sz;
+    }
+    const stamp = new Date().toISOString().slice(0, 10), out = [], enc = new TextEncoder();
+    for (let gi = 0; gi < groups.length; gi++) {
+      const parts = []; let off = 0;
+      const add = b => { const r = { o: off, n: b.size }; parts.push(b); off += b.size; return r; };
+      const man = { format: 'editor-fotos', v: 1, app: APP_VERSION, created: Date.now(), part: gi + 1, parts: groups.length, photos: [] };
+      for (const meta of groups[gi].items) {
+        const p = { meta, state: null, files: [] }, st = stBy.get(meta.id);
+        if (st) {
+          p.state = { id: st.id, st: st.st, lmap: st.lmap || null, mask: null };
+          if (st.mask && st.mask.buf) p.state.mask = { w: st.mask.w, h: st.mask.h, z: st.mask.z, ref: add(new Blob([st.mask.buf])) };
+        }
+        for (const f of (flBy.get(meta.id) || [])) if (f.blob) p.files.push({ id: f.id, name: f.name || null, type: f.blob.type || '', ref: add(f.blob) });
+        man.photos.push(p);
+      }
+      const head = enc.encode(JSON.stringify(man)), pre = new Uint8Array(12);
+      pre.set(enc.encode(BK_MAGIC), 0); new DataView(pre.buffer).setUint32(8, head.length, true);
+      const nm = 'editor-fotos-copia-' + stamp + (groups.length > 1 ? '-' + (gi + 1) + 'de' + groups.length : '') + '.efotos';
+      out.push(new File([pre, head, ...parts], nm, { type: 'application/octet-stream' }));
+    }
+    bkMsg('Copia lista: ' + metas.length + (metas.length === 1 ? ' foto' : ' fotos') + ', ' + libBytes(out.reduce((n, f) => n + f.size, 0)) + (out.length > 1 ? ' en ' + out.length + ' archivos' : '') + '.');
+    await bkDeliver(out);
+  } catch (e) { console.error(e); bkMsg('No se pudo preparar la copia: ' + (e && e.message || e)); }
+  finally { bkLock(false); }
+}
+async function bkImport(list){
+  if (bkBusy || !libOK || libBusy) return;
+  bkLock(true); libBusy = true;
+  let added = 0, skipped = 0, bad = 0, full = false;
+  try {
+    try { await libFlush(true); } catch (e) {}
+    for (const file of list) {
+      let man, base;
+      try {
+        const pre = new DataView(await file.slice(0, 12).arrayBuffer());
+        let magic = ''; for (let i = 0; i < 8; i++) magic += String.fromCharCode(pre.getUint8(i));
+        if (magic !== BK_MAGIC) { bad++; continue; }
+        base = 12 + pre.getUint32(8, true);
+        man = JSON.parse(await file.slice(12, base).text());
+      } catch (e) { bad++; continue; }
+      let n = 0;
+      for (const p of (man.photos || [])) {
+        n++;
+        const m = p && p.meta; if (!m || !m.id) { bad++; continue; }
+        bkMsg('Restaurando ' + n + ' de ' + man.photos.length + (list.length > 1 ? ' (archivo ' + (list.indexOf(file) + 1) + ' de ' + list.length + ')' : '') + '…');
+        if (libMeta.some(x => x.id === m.id || (m.fp && x.fp === m.fp))) { skipped++; continue; }
+        try {
+          const sl = (r, t) => file.slice(base + r.o, base + r.o + r.n, t || '');
+          const recs = (p.files || []).map(e => { const r = { id: e.id, blob: sl(e.ref, e.type) }; if (e.name) r.name = e.name; return r; });
+          if (!recs.some(r => r.id === m.id)) { bad++; continue; }
+          let sr = null;
+          if (p.state) {
+            sr = { id: p.state.id, st: p.state.st, lmap: p.state.lmap || {}, mask: null };
+            if (p.state.mask) sr.mask = { w: p.state.mask.w, h: p.state.mask.h, z: p.state.mask.z, buf: await sl(p.state.mask.ref).arrayBuffer() };
+          }
+          await libTx(['meta', 'state', 'files'], 'readwrite', (mm, ss, ff) => { recs.forEach(r => ff.put(r)); if (sr) ss.put(sr); mm.put(m); });
+          libMeta.push(m); added++;
+        } catch (e) { console.error(e); if (e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message || e)))) { full = true; break; } bad++; }
+      }
+      if (full) break;
+    }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    libRender();
+    bkMsg((added ? 'Restauradas ' + added + (added === 1 ? ' foto' : ' fotos') : 'No se restauró ninguna foto nueva') + (skipped ? '; ' + skipped + ' ya estaban en la galería' : '') + (bad ? '; ' + bad + (bad === 1 ? ' no se pudo leer' : ' no se pudieron leer') : '') + (full ? '. Se acabó el espacio: borra alguna foto y repite' : '') + '.');
+  } catch (e) { console.error(e); bkMsg('No se pudo restaurar: ' + (e && e.message || e)); }
+  finally { libBusy = false; bkLock(false); }
+}
+document.getElementById('btnBkExp').onclick = bkExport;
+document.getElementById('btnBkImp').onclick = () => document.getElementById('bkFile').click();
+document.getElementById('bkFile').onchange = ev => { const l = [...ev.target.files]; ev.target.value = ''; if (l.length) bkImport(l); };
+
+
+/* ====================== DIAGNÓSTICO DEL SELECTOR DE FOTOS ======================
+   Muestra, para cada variante del atributo «accept», qué entrega de verdad el selector: tipo, tamaño, dimensiones y los primeros bytes del archivo. */
+(function(){
+  const VARS = [
+    ['A', 'image/*', 'sólo imágenes'],
+    ['B', 'image/*,.heic,.heif,.dng,image/x-adobe-dng', 'como la app ahora'],
+    ['C', '.dng,image/x-adobe-dng', 'sólo DNG'],
+    ['D', 'image/tiff,.dng', 'DNG como TIFF'],
+    ['E', '', 'sin accept (cualquier archivo)']
+  ];
+  const box = document.getElementById('diagVars'), log = document.getElementById('diagLog');
+  if (!box || !log) return;
+  const kindOf = u => {
+    const a = u[0], b = u[1], c = u[2], d = u[3];
+    if ((a === 0x49 && b === 0x49 && c === 0x2A && d === 0) || (a === 0x4D && b === 0x4D && c === 0 && d === 0x2A)) return 'TIFF/DNG (¿RAW original?)';
+    if (a === 0xFF && b === 0xD8) return 'JPEG';
+    if (a === 0x89 && b === 0x50) return 'PNG';
+    if (u.length > 11 && String.fromCharCode(u[4], u[5], u[6], u[7]) === 'ftyp') return 'HEIC/HEIF (' + String.fromCharCode(u[8], u[9], u[10], u[11]) + ')';
+    return 'desconocido';
+  };
+  VARS.forEach(([k, acc, txt]) => {
+    const d = document.createElement('div'); d.className = 'dv';
+    d.innerHTML = '<b>' + k + ' · ' + txt + '</b><code>accept="' + acc + '"</code>';
+    const inp = document.createElement('input'); inp.type = 'file'; if (acc) inp.accept = acc;
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      let head = new Uint8Array(0), dims = '';
+      try { head = new Uint8Array(await f.slice(0, 16).arrayBuffer()); } catch (e) {}
+      try { const bm = await createImageBitmap(f); dims = bm.width + '×' + bm.height; if (bm.close) bm.close(); } catch (e) { dims = 'no se decodifica en el navegador'; }
+      const line = k + ' | ' + (f.name || '?') + ' | tipo ' + (f.type || '—') + ' | ' + libBytes(f.size) + ' | ' + dims + ' | contenido: ' + kindOf(head);
+      log.value += (log.value ? '\n' : '') + line; log.scrollTop = log.scrollHeight;
+      inp.value = '';
+    };
+    d.appendChild(inp); box.appendChild(d);
+  });
+  document.getElementById('diagCopy').onclick = async () => {
+    const t = log.value; if (!t) return;
+    try { await navigator.clipboard.writeText(t); } catch (e) { log.focus(); log.select(); try { document.execCommand('copy'); } catch (e2) {} }
+    const b = document.getElementById('diagCopy'), o = b.textContent; b.textContent = 'Copiado'; setTimeout(() => { b.textContent = o; }, 1500);
+  };
 })();
 
 /* Acciones de la selección */
