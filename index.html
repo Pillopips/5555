@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.11.27-c">
+<meta name="app-version" content="2026.11.27-d">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4225,14 +4225,35 @@ async function tryDngDevelop(file, info){
     return null;
   }
 }
+/* Reconoce por los primeros bytes un JPG, PNG o HEIC/HEIF (no un RAW: el CR3 de Canon también es «ftyp», pero con la marca «crx ») */
+function sniffImageKind(u){
+  if (!u || u.length < 12) return null;
+  if (u[0] === 0xFF && u[1] === 0xD8) return 'JPG';
+  if (u[0] === 0x89 && u[1] === 0x50 && u[2] === 0x4E && u[3] === 0x47) return 'PNG';
+  if (u[4] === 0x66 && u[5] === 0x74 && u[6] === 0x79 && u[7] === 0x70) {
+    const b = String.fromCharCode(u[8], u[9], u[10], u[11]);
+    if (['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1'].includes(b)) return 'HEIC';
+  }
+  return null;
+}
 async function loadFileCore(file){
   if (!file) return;
   const info = document.getElementById('info');
-  const raw = !!(window.RawSupport && (RawSupport.isRawFile(file) || (!(file.type || '').startsWith('image/') && await RawSupport.looksLikeRaw(file))));
+  let raw = !!(window.RawSupport && (RawSupport.isRawFile(file) || (!(file.type || '').startsWith('image/') && await RawSupport.looksLikeRaw(file))));
+  let fakeNote = '';
+  if (raw) {   // iOS entrega a veces un JPG/HEIC con nombre «.DNG» al elegir un ProRAW desde Fotos: no es RAW, se abre como imagen normal y se avisa
+    try {
+      const sk = sniffImageKind(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+      if (sk) {
+        raw = false; fakeNote = ' · ⚠ no es RAW: iOS lo convirtió a ' + sk + ' al elegirlo en Fotos';
+        toast('Esto no es el RAW: iOS lo convirtió al elegirlo en Fotos. En el selector prueba Opciones → Formato → Actual, o impórtalo desde Archivos.', { ms: 9000 });
+      }
+    } catch (e) {}
+  }
   const heic = !raw && await looksLikeHeic(file);
-  if (!raw && !heic && !(file.type || '').startsWith('image/')) return;
+  if (!raw && !heic && !fakeNote && !(file.type || '').startsWith('image/')) return;
   fileName = (file.name || 'foto').replace(/\.[^.]+$/, '');
-  let bmp, rawNote = '', dng = null;
+  let bmp, rawNote = fakeNote, dng = null;
   if (raw) dng = await tryDngDevelop(file, info);
   if (dng) {
     rawNote = ' · RAW DNG revelado con su receta' + (dng.meta.model ? ' (' + dng.meta.model + ')' : '') + (dng.meta.factor > 1 ? ' a ' + dng.width + '×' + dng.height : '') + (dng.meta.warnings && dng.meta.warnings.length ? ' · ' + dng.meta.warnings[0] : '');
