@@ -42,11 +42,13 @@
 <section class="card" id="t1"><h2>1 · Imagen JPEG con mapa de ganancia</h2>
 <p>Una sola imagen: los dos cuadros son el mismo blanco, pero el derecho lleva un mapa de ganancia de 4×. Es el formato que usan las fotos HDR de iPhone y Android.</p>
 <img class="img" id="i1" alt="Imagen de prueba con dos cuadros blancos">
+<div class="ans"><button type="button" data-dl="1">Descargar este JPEG</button></div>
 <div class="st" id="s1"></div><div class="ans" data-t="1"></div></section>
 
 <section class="card" id="t6"><h2>1b · Misma imagen con datos ISO 21496-1</h2>
 <p>Igual que la anterior, pero además lleva los datos del estándar que usa Apple. Para probar Fotos: mantén pulsada esta imagen, elige «Añadir a Fotos» y ábrela allí.</p>
 <img class="img" id="i6" alt="Imagen de prueba con datos ISO">
+<div class="ans"><button type="button" data-dl="6">Descargar este JPEG</button></div>
 <div class="st" id="s6"></div><div class="ans" data-t="6"></div></section>
 
 <section class="card" id="t2"><h2>2 · Lienzo WebGPU (HDR extendido)</h2>
@@ -184,6 +186,12 @@ window.addEventListener('load', async () => {
   twoD('c5a', 'c5b', 5, { colorSpace: 'rec2100-hlg', colorType: 'float16' }, 'rgb(191,191,191)', 'rgb(255,255,255)');
   report();
 });
+document.querySelectorAll('button[data-dl]').forEach(btn => { btn.onclick = () => {
+  const which = btn.dataset.dl, b64 = which === '6' ? IMG2_B64 : IMG_B64, name = which === '6' ? 'prueba-hdr-iso.jpg' : 'prueba-hdr-solo-android.jpg';
+  const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([u], { type: 'image/jpeg' })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  log(which === '6' ? 6 : 1, 'Descarga pedida: ' + name + ' (' + u.length + ' bytes, tal cual).'); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}; });
 $('copy').onclick = async () => {
   const t = $('rep'); report();
   try { await navigator.clipboard.writeText(t.value); } catch (e) { t.focus(); t.select(); try { document.execCommand('copy'); } catch (e2) {} }
@@ -192,4 +200,3 @@ $('copy').onclick = async () => {
 </script>
 </body>
 </html>
-
