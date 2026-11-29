@@ -72,6 +72,7 @@
   #hdrBar.on{display:flex}
   #hdrBar b{font-weight:800;letter-spacing:.04em}
   #hdrBar input{width:96px;accent-color:#fff}
+  #hdrBar button{border:0;border-radius:8px;background:#ececf0;color:#1a1a1d;font:700 11.5px/1 inherit;padding:7px 10px;cursor:pointer}
   #hdrStat{color:#b9b9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #doc{display:flex;flex-direction:column;min-width:0;margin-left:6px;line-height:1.25}
   #fname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
@@ -817,7 +818,7 @@
     <div id="frame"><canvas id="cv" width="800" height="500"></canvas><svg id="guides" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div id="bcur" aria-hidden="true"><i></i></div>
     <div id="hdrLayer" aria-hidden="true"><div id="hdrClip"><img id="hdrImg" alt=""></div></div>
-    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label></div>
+    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
     <div id="bypass">Original</div>
     <div id="toast" role="status" aria-live="polite"><span></span><button hidden></button></div>
     <div id="zoombar">
@@ -7500,7 +7501,7 @@ var HDRB = null;
   };
 
   /* ---------- exportar en HDR ---------- */
-  async function exportHdr() {
+  async function exportHdr(asDownload) {
     if (!hasImage) return;
     toast('Preparando HDR…', { ms: 0 });
     await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
@@ -7513,9 +7514,11 @@ var HDRB = null;
       const sb = await pS, gb = await toBlobP(bC, 0.92);
       const sdr = tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm = new Uint8Array(await gb.arrayBuffer());
       const out = new Blob([assemble(sdr, gm, gmax())], { type: 'image/jpeg' });
-      await deliverFile(out, fileName + '-HDR.jpg', 'image/jpeg');
+      if (asDownload) { downloadBlob(out, fileName + '-HDR.jpg'); toast('HDR descargado: ábrelo en Archivos'); }
+      else await deliverFile(out, fileName + '-HDR.jpg', 'image/jpeg');
     } catch (e) { console.error(e); applyGeom(); toast('No se pudo exportar en HDR: ' + (e && e.message || e)); }
   }
+  document.getElementById('hdrDl').onclick = () => exportHdr(true);
   const btnX = document.getElementById('btnExport'), prevX = btnX.onclick;
   btnX.onclick = function (ev) { if (mode && avail()) return exportHdr(); return prevX.call(this, ev); };
 })();
