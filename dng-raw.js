@@ -118,6 +118,8 @@ function dngDevelop(buf, opts) {
   if (gV < 1 || gH < 1 || gN < 2 || 64 + 4 * gV * gH * gN > gmTag.n + 8) fail('Mapa de ganancia con cabecera no válida');
   var G = new Float32Array(gV * gH * gN);
   for (var gi0 = 0; gi0 < G.length; gi0++) G[gi0] = dv.getFloat32(go + 64 + 4 * gi0, false);
+  var gMin = Infinity, gMax = -Infinity;           // solo diagnóstico: rango de ganancias de la tabla leída del archivo
+  for (var gi1 = 0; gi1 < G.length; gi1++) { var gv1 = G[gi1]; if (gv1 < gMin) gMin = gv1; if (gv1 > gMax) gMax = gv1; }
 
   /* LUT de la curva de perfil y de la codificación sRGB */
   var CN = 8192, CL = new Float32Array(CN + 2), cp = curveV, pi = 0, npts = cp.length >> 1;
@@ -278,6 +280,12 @@ function dngDevelop(buf, opts) {
     var jj = Math.min(Math.floor(gj), Math.max(gH - 2, 0)); jA[cx] = jj; jB[cx] = Math.min(jj + 1, gH - 1); jF[cx] = gj - jj;
   }
   var dither = !half, seed = 12345;
+  var bpt = opts.blackPoint !== undefined ? opts.blackPoint : 0.0015;
+  /* ---- Realce HDR (opcional, solo con hdrBoost): mapa de cuánto más brillante sería la versión HDR que la SDR, por bloques de 4x4.
+         No toca la salida SDR. Receta propia (no es la de Apple): el mapa de ganancia comprime las luces (p. ej. ×0,16 en el blanco); en HDR se deshace parte de esa
+         compresión (hasta 4×, dos pasos de luz) solo en la mitad clara de la escena (según el brillo de entrada del mapa), de modo que sombras y medios bajos quedan como en SDR. ---- */
+  var hdrOn = !!opts.hdrBoost, hs = 4, hw = Math.ceil(ow / hs), hh = Math.ceil(oh / hs), HMAX = 4;
+  var hsum = hdrOn ? new Float32Array(hw * hh) : null, hcnt = hdrOn ? new Uint16Array(hw * hh) : null;
   for (var ry = 0; ry < dh; ry++) {
     var gi = ((ry + 0.5) / dh - orV) / spV; gi = gi < 0 ? 0 : gi > gV - 1 ? gV - 1 : gi;
     var ia = Math.min(Math.floor(gi), Math.max(gV - 2, 0)), ib = Math.min(ia + 1, gV - 1), fi = gi - ia;
@@ -297,7 +305,7 @@ function dngDevelop(buf, opts) {
       var gA = G[o00] * w00 + G[o01] * w01 + G[o10] * w10 + G[o11] * w11;
       var gB = G[o00 + 1] * w00 + G[o01 + 1] * w01 + G[o10 + 1] * w10 + G[o11 + 1] * w11;
       var gain = gA + (gB - gA) * fk;
-      pr *= gain; pg *= gain; pb *= gain;
+      pr = pr * gain - bpt; pg = pg * gain - bpt; pb = pb * gain - bpt;     // punto negro tras el mapa de ganancia (ver bpt)
       var tq;
       tq = (pr < 0 ? 0 : pr > 1 ? 1 : pr) * CN; var tj = tq | 0; pr = CL[tj] + (CL[tj + 1] - CL[tj]) * (tq - tj);
       tq = (pg < 0 ? 0 : pg > 1 ? 1 : pg) * CN; tj = tq | 0; pg = CL[tj] + (CL[tj + 1] - CL[tj]) * (tq - tj);
@@ -313,6 +321,15 @@ function dngDevelop(buf, opts) {
         case 8: ox2 = ry; oy2 = dw - 1 - rx; break; default: ox2 = rx; oy2 = ry;
       }
       var oi = (oy2 * ow + ox2) * 4;
+      if (hdrOn) {
+        var rp = 1 / gain; if (rp > HMAX) rp = HMAX;
+        var hbi = ((oy2 / hs) | 0) * hw + ((ox2 / hs) | 0);
+        hcnt[hbi]++;
+        if (rp > 1.002) {
+          var wv = (inp - 0.06) / 0.2; wv = wv < 0 ? 0 : wv > 1 ? 1 : wv; wv = wv * wv * (3 - 2 * wv);      // peso por el brillo de la escena (entrada del mapa de ganancia)
+          if (wv > 0) hsum[hbi] += wv * Math.log(rp) * 1.4426950408889634;
+        }
+      }
       if (half) { outBuf[oi] = f2h(vr); outBuf[oi + 1] = f2h(vg); outBuf[oi + 2] = f2h(vb); outBuf[oi + 3] = 0x3C00; }
       else {
         seed = (seed * 1664525 + 1013904223) >>> 0; var d1 = ((seed >>> 8) & 255) / 255; seed = (seed * 1664525 + 1013904223) >>> 0; var d2 = ((seed >>> 8) & 255) / 255; var dd = d1 + d2 - 1;
@@ -321,13 +338,29 @@ function dngDevelop(buf, opts) {
       if (ox2 % ps === 0 && oy2 % ps === 0) { var pi2 = ((oy2 / ps) * pw + ox2 / ps) * 4; prev[pi2] = vr * 255 + 0.5; prev[pi2 + 1] = vg * 255 + 0.5; prev[pi2 + 2] = vb * 255 + 0.5; prev[pi2 + 3] = 255; }
     }
   }
+  var boost = null;
+  if (hdrOn) {
+    var bd = new Uint8Array(hw * hh), nb = 0, sumEnc = 0;
+    for (var bi2 = 0; bi2 < bd.length; bi2++) {
+      var lv = hcnt[bi2] ? hsum[bi2] / hcnt[bi2] : 0;      // media del log2 del realce en el bloque (0 .. 2)
+      var en = Math.round(Math.min(1, Math.max(0, lv / 2)) * 255); bd[bi2] = en; if (en > 13) nb++; sumEnc += en;
+    }
+    boost = { width: hw, height: hh, data: bd, maxLog2: 2, frac: nb / bd.length, meanEnc: sumEnc / bd.length };
+  }
   var mk = vals(ifd0.tags[271]), md = vals(ifd0.tags[272]);
   return {
+    boost: boost,
     width: ow, height: oh, data: outBuf, half: half,
     preview: { width: pw, height: ph, data: prev },
     meta: {
       make: mk || '', model: md || '', baselineEV: BE, cct: Math.round(cct), factor: f, sourceWidth: W, sourceHeight: H, orientation: ori,
-      gainMap: gV + 'x' + gH, warnings: warnings, decodeMs: tDecode, totalMs: Date.now() - t0
+      gainMap: gV + 'x' + gH, warnings: warnings, decodeMs: tDecode, totalMs: Date.now() - t0,
+      /* solo diagnóstico: valores leídos del archivo / de la ejecución, no esperados */
+      diag: {
+        inputBytes: buf.byteLength, photometric: vals(raw.tags[262])[0], compression: comp, channels: NC, units: units.length,
+        linearRaw: vals(raw.tags[262])[0] === 34892, gainMapDims: [gV, gH, gN], gainMin: gMin, gainMax: gMax,
+        decodedSize: [dw, dh], outputKind: half ? 'half' : 'u8', blackPoint: bpt
+      }
     }
   };
 }
@@ -338,7 +371,7 @@ var DngRaw = (function () {
   function workerUrl() {
     if (url) return url;
     var src = 'var dngDevelop=' + dngDevelop.toString() + ';' +
-      'onmessage=function(e){var d=e.data;try{var r=dngDevelop(d.buffer,d.opts);var tr=[r.data.buffer,r.preview.data.buffer];postMessage({ok:r},tr);}catch(err){postMessage({err:String(err&&err.message||err),code:err&&err.code||""});}};';
+      'onmessage=function(e){var d=e.data;try{var r=dngDevelop(d.buffer,d.opts);var tr=[r.data.buffer,r.preview.data.buffer];if(r.boost)tr.push(r.boost.data.buffer);postMessage({ok:r},tr);}catch(err){postMessage({err:String(err&&err.message||err),code:err&&err.code||""});}};';
     url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     return url;
   }
@@ -355,8 +388,8 @@ var DngRaw = (function () {
       if (!looksLikeDng(new Uint8Array(arrayBuffer, 0, Math.min(8, arrayBuffer.byteLength)))) { reject(mkErr('No es TIFF/DNG')); return; }
       var w = null;
       try { w = new Worker(workerUrl()); } catch (e) { w = null; }
-      if (!w) { try { resolve(dngDevelop(arrayBuffer, opts)); } catch (e2) { reject(e2); } return; }
-      w.onmessage = function (ev) { w.terminate(); if (ev.data.ok) resolve(ev.data.ok); else reject(mkErr(ev.data.err, ev.data.code || 'DNG_UNSUPPORTED')); };
+      if (!w) { try { var r0 = dngDevelop(arrayBuffer, opts); r0.meta.diag.runner = 'hilo principal (sin Worker)'; resolve(r0); } catch (e2) { reject(e2); } return; }
+      w.onmessage = function (ev) { w.terminate(); if (ev.data.ok) { ev.data.ok.meta.diag.runner = 'Worker'; resolve(ev.data.ok); } else reject(mkErr(ev.data.err, ev.data.code || 'DNG_UNSUPPORTED')); };
       w.onerror = function (ev) { w.terminate(); reject(mkErr('Error en el revelador DNG: ' + (ev && ev.message || ''), 'DNG_ERROR')); };
       w.postMessage({ buffer: arrayBuffer, opts: opts }, [arrayBuffer]);
     });

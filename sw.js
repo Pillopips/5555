@@ -3,7 +3,7 @@
    - con internet: pide siempre la versión más reciente (si tarda más de 4 s, usa la copia mientras termina de descargar);
    - sin internet: abre la copia guardada. Las fotos nunca salen del teléfono.
    Para forzar una limpieza total, cambia el número de CACHE. */
-const CACHE = 'editor-fotos-v1';
+const CACHE = 'editor-fotos-v2';
 const LIMITE_MS = 4000;
 
 self.addEventListener('install', e => {

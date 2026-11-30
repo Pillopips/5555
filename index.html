@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.11.28-hdr1">
+<meta name="app-version" content="2026.11.30-hdr3">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -609,6 +609,7 @@
   .lc.picked .lc-im img{opacity:.72}
   #lib .lc.picked .lc-chk{background:#fff;border-color:#fff;color:#0b0b0c}
   .lc-im img{pointer-events:none;-webkit-user-drag:none}
+  .lc-r{position:absolute;right:6px;bottom:6px;z-index:2;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font:700 12px/1 system-ui,-apple-system,sans-serif;letter-spacing:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
   #libLookList{display:flex;flex-direction:column;gap:8px;margin:2px 0 0}
   #libLookList .lk{display:flex;align-items:center;gap:12px;width:100%;height:52px;padding:0 16px;border-radius:14px;background:var(--raise);color:var(--txt);font-size:15px;font-weight:600;text-align:left}
   #libLookList .lk:active{background:var(--raise2)}
@@ -4453,6 +4454,7 @@ async function loadFileCore0(file, D){
     } catch (e) {}
   }
   const heic = !raw && await looksLikeHeic(file);
+  window.__lastHeic = heic ? file : null;
   if (!raw && !heic && !fakeNote && !(file.type || '').startsWith('image/')) return;
   fileName = (file.name || 'foto').replace(/\.[^.]+$/, '');
   let bmp, rawNote = fakeNote, dng = null;
@@ -6777,6 +6779,7 @@ function libCard(m){
   if (m.thumb) { const i = document.createElement('img'); i.alt = ''; i.src = m.thumb; im.appendChild(i); }
   else im.innerHTML = '<svg class="ic xl ph"><use href="#i-open"/></svg>';
   open.appendChild(im); el.appendChild(open);
+  if (m.kind === 'RAW' || (window.RawSupport && RawSupport.isRawFile({ name: m.name || '', type: '' }))) { const rb = document.createElement('span'); rb.className = 'lc-r'; rb.textContent = 'R'; rb.setAttribute('aria-label', 'RAW'); el.appendChild(rb); }
   libPress(open, m);
   open.onclick = () => { if (libLong) { libLong = false; return; } if (libEl.classList.contains('work')) return; if (!libSelMode) libSetSel(true, true); libToggle(m.id); };
   open.setAttribute('aria-pressed', libSel.has(m.id) ? 'true' : 'false');
@@ -7498,6 +7501,11 @@ var HDRB = null;
     if (url) { URL.revokeObjectURL(url); url = null; }
     if (boostTex) { gl.deleteTexture(boostTex); boostTex = null; boostFor = null; }
     sw.classList.toggle('show', avail());
+    const hf = window.__lastHeic; window.__lastHeic = null;
+    if (hf && !HDRB && window.__nativeHdrMap) {        // HEIC de iPhone en la app nativa: Core Image calcula el realce de Apple y el editor lo usa como mapa
+      const tk = imgToken;
+      window.__nativeHdrMap(hf).then(b => { if (b && tk === imgToken && !HDRB) { HDRB = b; sw.classList.toggle('show', avail()); } }).catch(e => console.warn('mapa HDR', e));
+    }
   };
 
   /* ---------- exportar en HDR ---------- */
@@ -7514,6 +7522,7 @@ var HDRB = null;
       const sb = await pS, gb = await toBlobP(bC, 0.92);
       const sdr = tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm = new Uint8Array(await gb.arrayBuffer());
       const out = new Blob([assemble(sdr, gm, gmax())], { type: 'image/jpeg' });
+      if (window.__nativeHdr && !asDownload) { await window.__nativeHdr(sdr, gm, gmax(), out, fileName + '-HDR.jpg'); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería
       if (asDownload) { downloadBlob(out, fileName + '-HDR.jpg'); toast('HDR descargado: ábrelo en Archivos'); }
       else await deliverFile(out, fileName + '-HDR.jpg', 'image/jpeg');
     } catch (e) { console.error(e); applyGeom(); toast('No se pudo exportar en HDR: ' + (e && e.message || e)); }
