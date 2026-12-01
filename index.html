@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.01-hdr7">
+<meta name="app-version" content="2026.12.01-hdr8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3623,7 +3623,10 @@ function createGrainBaker(g, T, restore, opts){
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.REPEAT);
     return t;
   };
+  const pre = new Map();      // programas ya enviados a compilar en segundo plano (KHR_parallel_shader_compile)
+  const startProg = fs => { const pr = g.createProgram(); const a = g.createShader(g.VERTEX_SHADER); g.shaderSource(a, VS); g.compileShader(a); const b = g.createShader(g.FRAGMENT_SHADER); g.shaderSource(b, fs); g.compileShader(b); g.attachShader(pr, a); g.attachShader(pr, b); g.linkProgram(pr); pre.set(fs, pr); };
   const mkProg = (fs, names) => {
+    if (pre.has(fs)) { const p0 = pre.get(fs); pre.delete(fs); if (!g.getProgramParameter(p0, g.LINK_STATUS)) console.error(g.getProgramInfoLog(p0)); const l0 = {}; names.forEach(n => l0[n] = g.getUniformLocation(p0, n)); return { pr: p0, l: l0 }; }
     const mk = (type, src) => { const sh = g.createShader(type); g.shaderSource(sh, src); g.compileShader(sh);
       if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) console.error(g.getShaderInfoLog(sh)); return sh; };
     const pr = g.createProgram();
@@ -3735,11 +3738,20 @@ function createGrainBaker(g, T, restore, opts){
     const sdAt = sd[k] * (1 - fr) + sd[Math.min(k + 1, 11)] * fr;     // intensidad que tendría el grano reducido de verdad
     return { lod: k, gain: Math.min(4, sdAt / sd[k] * Math.max(1, GRAIN_FLOOR / sdAt)) };
   }
-  return { ensure, warm(){ if (!S.out) { init(); restore(); } }, T, get tex(){ return S.out; }, _S: S };
+  function warm(){
+    if (S.out || S.warming) return; S.warming = true;
+    const ext = g.getExtension('KHR_parallel_shader_compile');
+    [GB_NOISE_FS, GB_BLUR_FS, GB_FINAL_FS].forEach(startProg);
+    const poll = () => { if (S.out) return;
+      const ready = !ext || [...pre.values()].every(p => g.getProgramParameter(p, ext.COMPLETION_STATUS_KHR));
+      if (ready) { try { init(); restore(); } catch (e) { console.warn('grano', e); } } else setTimeout(poll, 50); };
+    setTimeout(poll, 0);
+  }
+  return { ensure, warm, T, get tex(){ return S.out; }, _S: S };
 }
 const mainGrain = createGrainBaker(gl, GRAIN_T, () => { gl.useProgram(mainPr); gl.bindVertexArray(mainVao); gl.activeTexture(gl.TEXTURE0); });
 let grainWarmT = 0;
-function warmGrainLater(){ clearTimeout(grainWarmT); grainWarmT = setTimeout(() => { try { if (hasImage && !hDown) mainGrain.warm(); } catch (e) { console.warn('grano', e); } }, 1500); }
+function warmGrainLater(){ clearTimeout(grainWarmT); grainWarmT = setTimeout(() => { try { if (hasImage && !hDown) { mainGrain.warm(); setTimeout(() => { try { dzGrainBaker.warm(); } catch (e) {} }, 1500); } } catch (e) { console.warn('grano', e); } }, 1500); }
 
 /* ====================== DREAM: MOTOR ======================
    El desenfoque de Dream no se calcula en el shader principal: se hornea aparte, UNA vez por cambio de sus ajustes, en una textura de
@@ -5276,9 +5288,20 @@ function ensureThumbs(){
   thumbSig = sig;
   const todo = filterEntries().filter(([n]) => !thumbURL[n]);
   if (!todo.length) return;
-  renderThumbs(todo);
-  renderChips();
-  if (typeof dzRender === 'function') dzRender();
+  ensureThumbsAsync(todo, sig);
+}
+let thumbRun = 0;
+async function ensureThumbsAsync(todo, sig){
+  const run = ++thumbRun, wait = ms => new Promise(r => setTimeout(r, ms));
+  for (let i = 0; i < todo.length; ) {
+    if (run !== thumbRun || !hasImage || !curGeom || thumbSig !== sig) return;
+    if (hDown || (typeof libBusy !== 'undefined' && libBusy)) { await wait(150); continue; }
+    const part = todo.slice(i, i + 4); i += 4;
+    renderThumbs(part);
+    part.forEach(([n]) => { const e = tileEls.find(t => t[0] === n); const im = e && e[1].firstChild; if (im && thumbURL[n] && !im.querySelector('img')) { const img = document.createElement('img'); img.alt = ''; img.src = thumbURL[n]; im.appendChild(img); } });
+    await wait(24);
+  }
+  if (run === thumbRun && typeof dzRender === 'function') dzRender();
 }
 
 /* Recortar: el marco se mueve y se redimensiona sobre la foto entera; el resultado se ve al salir de la herramienta */
