@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.01-hdr9">
+<meta name="app-version" content="2026.12.01-hdr10">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2256,6 +2256,7 @@ const GROUPS = [
     ['dzTint','Tinte del desenfoque',0,1,0.01,0],
     ['dzTintHue','Tono del tinte',0,360,1,270],
     ['dzBleed','Sangrado de color',0,1,0.01,0],
+    ['dzSpec','Espectro de luces',0,1,0.01,0],
     ['dzAberr','Aberración',0,1,0.01,0],
     ['dzGlow','Resplandor',0,1,0.01,0],
     ['dzGlowSize','Radio del resplandor',0,1,0.01,0.5],
@@ -2469,7 +2470,7 @@ void main(){
   gl_Position = vec4(p*2.0-1.0, 0.0, 1.0);
 }`;
 
-const uniformDecl = ALL.map(p => `uniform float u_${p[0]};`).join('\n');
+const uniformDecl = ALL.filter(p => p[0] !== 'dzSpec').map(p => `uniform float u_${p[0]};`).join('\n');
 const HSL_CEN = [0, 30, 60, 120, 180, 240, 280, 320];
 const hslCalls = HSL_CEN.map((c, i) => `    d += hslBand(hsv.x, ${c.toFixed(1)}, u_hslH${i}, u_hslS${i}, u_hslL${i});`).join('\n');
 
@@ -2484,12 +2485,32 @@ uniform sampler2D uDzGrain;    // Dream: grano propio (mismo modelo que el grano
 uniform vec4 uDzG;             // grano de Dream: x = lado de la textura, y = nivel de mipmap, z = ganancia por el zoom
 // Las luces hinchadas de Dream valen mucho más que 1 (luz expansiva). Antes de mezclarlas se comprimen CONSERVANDO el color (un canal máximo
 // de 1 y una mancha de blanco en el núcleo): si no, los modos «pantalla» invertirían los canales (núcleo azul en un sol naranja).
+uniform float u_dzSpec;      // Dream: espectro de luces (se declara aquí porque el resto de u_* se declaran más abajo)
 vec3 dzc(vec3 v){
   float m = max(v.r, max(v.g, v.b));
   if (m <= 1.0) return v;
-  return mix(v / m, vec3(1.0), (1.0 - exp(-(m - 1.0) * 0.35)) * 0.6);
+  return mix(v / m, vec3(1.0), (1.0 - exp(-(m - 1.0) * 0.35)) * 0.6 * (1.0 - 0.8 * u_dzSpec));     // con espectro el núcleo no se lava a blanco: sigue teñido
 }
-vec3 dzL(vec2 p, float i){ return dzc(textureLod(uDz, vec3(p, i), 0.0).rgb); }
+// Espectro de luces: en una luz muy hinchada (canal máximo > 0,55) el tono cálido (rojo, naranja) gira hacia amarillo, verde y cian a medida que sube el brillo,
+// como el núcleo de una luz quemada en película o en un sensor. Solo toca tonos cálidos: un cielo azul o una luz fría se quedan como están.
+vec3 dzSp(vec3 v){
+  if (u_dzSpec <= 0.0) return v;
+  float m = max(v.r, max(v.g, v.b));
+  float w = smoothstep(0.55, 2.4, m) * smoothstep(0.02, 0.28, (v.r - v.b) / max(m, 1e-4));
+  if (w <= 0.0) return v;
+  float a = 2.62 * u_dzSpec * w;
+  float cs = cos(a), sn = sin(a);
+  const vec3 k = vec3(0.57735027);
+  vec3 r = v * cs + cross(k, v) * sn + k * dot(k, v) * (1.0 - cs);
+  return max(r, 0.0);
+}
+// Lectura suavizada: 4 puntos con filtro bilineal (≈ caja de 2,5 texels) quitan el granulado del muestreo aleatorio del horneado, sobre todo en las luces hinchadas
+vec3 dzL(vec2 p, float i){
+  vec2 px = 0.75 / vec2(textureSize(uDz, 0).xy);
+  vec3 s = textureLod(uDz, vec3(p + px * vec2(1.0, 1.0), i), 0.0).rgb + textureLod(uDz, vec3(p + px * vec2(-1.0, 1.0), i), 0.0).rgb
+         + textureLod(uDz, vec3(p + px * vec2(1.0, -1.0), i), 0.0).rgb + textureLod(uDz, vec3(p + px * vec2(-1.0, -1.0), i), 0.0).rgb;
+  return dzc(dzSp(s * 0.25));
+}
 #endif
 uniform vec2 uRes;
 uniform vec2 uTexSize;
@@ -3250,16 +3271,21 @@ ${hslCalls}
 }`;
 
 const UNIFORM_NAMES = ['uTex','uRes','uTexSize','uMv','uBypass','uHslAny','uOut','uRefLong','uZoom','uCenter','uDust','uGrain','uDz','uDzGrain','uDzG','uGrainTile','uGrainLod','uGrainGain','uGrainEnc','uImg','uCap','uLut','uLutAmt','uCurve','uCurveOn','uNL','uLA','uLB','uLC','uLD','uL0','uL1','uL2','uL3','uOff','uShowAll','uMask','uMaskOn','uSkinGain','uSkinReg','uSkinView', ...ALL.map(p => 'u_' + p[0])];
-function buildProg(g, withDz){
-  const mk = (type, src) => {
-    const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s);
-    if (!g.getShaderParameter(s, g.COMPILE_STATUS)) { const lg = g.getShaderInfoLog(s); console.error(lg); let gpu = ''; try { const e = g.getExtension('WEBGL_debug_renderer_info'); gpu = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.VERSION); } catch (er) {} window.__shaderErr = (window.__shaderErr || 0) + 1; if (window.__shaderErr < 2) alert('Error de shader (' + ((document.querySelector('meta[name=app-version]') || {}).content || '?') + ' · ' + gpu + '):\n' + lg); }
-    return s;
-  };
+function buildProgStart(g, withDz){
+  const mk = (type, s) => { const sh = g.createShader(type); g.shaderSource(sh, s); g.compileShader(sh); return sh; };
   const pr = g.createProgram();
-  g.attachShader(pr, mk(g.VERTEX_SHADER, VS));
-  g.attachShader(pr, mk(g.FRAGMENT_SHADER, withDz ? FS.replace('#version 300 es', '#version 300 es\n#define DREAM 1') : FS));
+  const vs = mk(g.VERTEX_SHADER, VS), fs = mk(g.FRAGMENT_SHADER, withDz ? FS.replace('#version 300 es', '#version 300 es\n#define DREAM 1') : FS);
+  g.attachShader(pr, vs); g.attachShader(pr, fs);
   g.linkProgram(pr);
+  return { g, pr, vs, fs, ext: g.getExtension('KHR_parallel_shader_compile') };       // con la extensión, compilar/enlazar no bloquea: se pregunta si ya acabó
+}
+function progReady(j){ return !j.ext || !!j.g.getProgramParameter(j.pr, j.ext.COMPLETION_STATUS_KHR); }
+function progWhenReady(j, cb){ const t = () => { if (progReady(j)) cb(); else setTimeout(t, 40); }; t(); }
+function buildProgFinish(j){
+  const g = j.g, pr = j.pr;
+  [j.vs, j.fs].forEach(s => {
+    if (!g.getShaderParameter(s, g.COMPILE_STATUS)) { const lg = g.getShaderInfoLog(s); console.error(lg); let gpu = ''; try { const e = g.getExtension('WEBGL_debug_renderer_info'); gpu = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.VERSION); } catch (er) {} window.__shaderErr = (window.__shaderErr || 0) + 1; if (window.__shaderErr < 2) alert('Error de shader (' + ((document.querySelector('meta[name=app-version]') || {}).content || '?') + ' · ' + gpu + '):\n' + lg); }
+  });
   if (!g.getProgramParameter(pr, g.LINK_STATUS)) console.error(g.getProgramInfoLog(pr));
   g.useProgram(pr);
   g.bindVertexArray(g.createVertexArray());
@@ -3271,9 +3297,31 @@ function buildProg(g, withDz){
   g.uniform1i(l.uLut, 3);       // sampler3D en su propia unidad (si no, comparte la 0 con uTex y WebGL rechaza el dibujo)
   return { pr, l };
 }
-const progBase = buildProg(gl);
-let mainPr = progBase.pr, loc = progBase.l, progDz = null;
-var mainVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
+function buildProg(g, withDz){ return buildProgFinish(buildProgStart(g, withDz)); }
+const baseJob = buildProgStart(gl);
+let progBase = null, mainPr = null, loc = null, progDz = null, dzJob = null, dzBakeJob = null, dzWait = false;
+var mainVao = null;
+function progBaseSync(){ if (!progBase) { progBase = buildProgFinish(baseJob); mainPr = progBase.pr; loc = progBase.l; mainVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING); } return progBase; }
+if (!baseJob.ext) progBaseSync(); else progWhenReady(baseJob, () => { progBaseSync(); try { requestDraw(); } catch (e) {} });
+/* Programa de Dream + programa de horneado: se compilan a la vez en segundo plano. Devuelve null mientras no estén listos (sync = true bloquea hasta tenerlos). */
+function dzProgGet(sync){
+  if (progDz && dz.pr) return progDz;
+  if (!dzJob) dzJob = buildProgStart(gl, true);
+  if (!dzBakeJob) dzBakeJob = dzInitStart();
+  const ok = () => progReady(dzJob) && progReady(dzBakeJob);
+  const fin = () => { if (!progDz) progDz = buildProgFinish(dzJob); if (!dz.pr) dzInitFinish(dzBakeJob); };
+  if (!sync && !ok()) {
+    if (!dzWait) {
+      dzWait = true;
+      try { toast('Preparando el efecto…', { ms: 3000 }); } catch (e) {}
+      const t = () => { if (ok()) { dzWait = false; try { fin(); } catch (e) { console.error(e); } try { thumbSig = ''; ensureThumbs(); } catch (e) {} try { requestDraw(); } catch (e) {} } else setTimeout(t, 40); };
+      t();
+    }
+    return null;
+  }
+  fin();
+  return progDz;
+}
 const tex = gl.createTexture();
 let imgStats = [0.5, 0.02, 0.98, 0.1];   // brillo medio, negro (p2), blanco (p98) y croma medio de la foto original
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -3754,7 +3802,7 @@ function createGrainBaker(g, T, restore, opts){
 }
 const mainGrain = createGrainBaker(gl, GRAIN_T, () => { gl.useProgram(mainPr); gl.bindVertexArray(mainVao); gl.activeTexture(gl.TEXTURE0); });
 let grainWarmT = 0;
-function warmGrainLater(){ clearTimeout(grainWarmT); grainWarmT = setTimeout(() => { try { if (hasImage && !hDown) { mainGrain.warm(); setTimeout(() => { try { dzGrainBaker.warm(); } catch (e) {} }, 1500); } } catch (e) { console.warn('grano', e); } }, 1500); }
+function warmGrainLater(){ clearTimeout(grainWarmT); grainWarmT = setTimeout(() => { try { if (hasImage && !hDown) { mainGrain.warm(); setTimeout(() => { try { dzGrainBaker.warm(); } catch (e) {} }, 1500); setTimeout(() => { try { dzProgGet(false); } catch (e) {} }, 5000); } } catch (e) { console.warn('grano', e); } }, 1500); }
 
 /* ====================== DREAM: MOTOR ======================
    El desenfoque de Dream no se calcula en el shader principal: se hornea aparte, UNA vez por cambio de sus ajustes, en una textura de
@@ -3790,14 +3838,15 @@ float wt(vec3 s){ if (uPeak > 0.5) return 1.0; float l = dot(s, LUMA); return 1.
 vec3 prep(vec3 s, vec2 uv, vec2 o, float lod){
   if (uBloom <= 0.0) return s;
   float l = dot(s, LUMA);
-  float pk = textureLod(uPk, uv + o / uTexSize, 0.0).r;        // cuánto destaca este punto sobre TODO su entorno (una luz suelta, no el borde de un cielo claro)
+  float pl = max(0.0, lod - log2(max(uTexSize.x, uTexSize.y) / max(uDst.x, uDst.y)));       // mismo desenfoque que la muestra: si no, la máscara (nítida) y la luz (suave) no casan y salen puntos
+  float pk = textureLod(uPk, uv + o / uTexSize, pl).r;        // cuánto destaca este punto sobre TODO su entorno (una luz suelta, no el borde de un cielo claro)
   if (uPeak > 0.5){
     float th = mix(0.25, 0.85, uThr);
     float k = smoothstep(0.03, 0.22, pk) * smoothstep(th - 0.2, th + 0.15, l);
-    return s * k * (1.0 + uBloom * 12.0);
+    return s * k * (1.0 + uBloom * 32.0);
   }
   float k = smoothstep(0.05, 0.28, pk) * smoothstep(0.3, 0.7, l);
-  return s * (1.0 + uBloom * 22.0 * k);
+  return s * (1.0 + uBloom * 70.0 * k);
 }
 void main(){
   vec2 uv = gl_FragCoord.xy / uDst;
@@ -3845,13 +3894,13 @@ void main(){
       }
     }
   } else {
-    const int N = 60;
+    const int N = 88;
     for (int i = 0; i < N; i++){
       float u = (float(i) + 0.5) / float(N), a = float(i) * GA + rot, r, w2 = 1.0;
       if (uKind == 1){ r = R * sqrt(u); w2 = 0.75 + 0.5 * smoothstep(0.6, 1.0, r / max(R, 1e-3)); }
       else if (uKind == 4){ float sg = (i & 1) == 0 ? 0.32 * R : 0.80 * R; r = sg * sqrt(-2.0 * log(1.0 - u * 0.985)); }
       else { r = 0.45 * R * sqrt(-2.0 * log(1.0 - u * 0.985)); }
-      float lod = max(0.0, log2(0.213 * max(r, 0.3 * R)));
+      float lod = max(0.0, log2(max(0.34 * r, 0.17 * R)));       // el pie de cada muestra debe cubrir la separación entre muestras (≈0,15·R): con menos, las luces pequeñas salen a puntos
       vec2 o = r * vec2(cos(a), sin(a));
       vec3 s = tap(uv, o, lod);
       float w = wt(s) * w2; acc += prep(s, uv, o, lod) * w; ws += w;
@@ -3861,16 +3910,23 @@ void main(){
 }`;
 const dz = { pr: null, l: null, fbo: null, tex: null, w: 0, h: 0, keys: [], tok: '', half: true, pk: null, fboPk: null, pkTok: '' };
 function dzTex(){ return dz.tex; }
-function dzInit(){
+function dzInitStart(){
   gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float');
-  const mk = (type, s) => { const sh = gl.createShader(type); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh)); return sh; };
+  const mk = (type, s) => { const sh = gl.createShader(type); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
   const pr = gl.createProgram();
-  gl.attachShader(pr, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, mk(gl.FRAGMENT_SHADER, DZ_FS));
+  const vs = mk(gl.VERTEX_SHADER, VS), fs = mk(gl.FRAGMENT_SHADER, DZ_FS);
+  gl.attachShader(pr, vs); gl.attachShader(pr, fs);
   gl.linkProgram(pr);
+  return { g: gl, pr, vs, fs, ext: gl.getExtension('KHR_parallel_shader_compile') };
+}
+function dzInitFinish(j){
+  [j.vs, j.fs].forEach(s => { if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); });
+  const pr = j.pr;
   if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(pr));
   const l = {}; ['uTex', 'uTexSize', 'uDst', 'uRad', 'uKind', 'uDir', 'uBloom', 'uPeak', 'uThr', 'uPk'].forEach(n => { l[n] = gl.getUniformLocation(pr, n); });
   dz.pr = pr; dz.l = l; dz.fbo = gl.createFramebuffer(); dz.fboPk = gl.createFramebuffer();
 }
+function dzInit(){ dzInitFinish(dzBakeJob || (dzBakeJob = dzInitStart())); }
 function dzAlloc(w, h){
   if (dz.tex) gl.deleteTexture(dz.tex);
   let t = null, ok = false;
@@ -3891,7 +3947,7 @@ function dzAlloc(w, h){
   if (dz.pk) gl.deleteTexture(dz.pk);
   dz.pk = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, dz.pk);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   dz.pkTok = '';
   dz.tex = t; dz.w = w; dz.h = h; dz.keys = [];
@@ -3911,8 +3967,8 @@ function dzBake(e){
     for (let i = 0; i < 3; i++) jobs.push({ layer: i, key: key + '|' + i, kind: DZ_KIND[md] === undefined ? 0 : DZ_KIND[md], rad: R * (i + 1) / 3, bloom: e.dzBloom, dir });
   }
   if (e.dzGlow > 0) jobs.push({ layer: 3, key: 'g|' + e.dzGlowSize.toFixed(3), kind: 0, rad: long * (0.015 + 0.08 * e.dzGlowSize), bloom: 0.35, dir });
-  if (e.dzHal > 0) jobs.push({ layer: 4, key: 'h|' + e.dzHalSize.toFixed(3) + '|' + e.dzHalThr.toFixed(3), kind: 0, rad: long * (0.010 + 0.05 * e.dzHalSize), bloom: 0.6, peak: 1, thr: e.dzHalThr, dir });
-  if (e.dzBleed > 0) jobs.push({ layer: 5, key: 'c', kind: 0, rad: long * 0.025, bloom: 0, dir });
+  if (e.dzHal > 0) jobs.push({ layer: 4, key: 'h|' + e.dzHalSize.toFixed(3) + '|' + e.dzHalThr.toFixed(3), kind: 0, rad: long * (0.018 + 0.11 * e.dzHalSize), bloom: 0.6, peak: 1, thr: e.dzHalThr, dir });
+  if (e.dzBleed > 0) jobs.push({ layer: 5, key: 'c|' + e.dzBlur.toFixed(2), kind: 0, rad: long * (0.025 + 0.12 * e.dzBlur), bloom: 0, dir });      // el color sangra MÁS lejos que el desenfoque (si no, devuelve nitidez de color a lo desenfocado)
   let ran = false, onMain = false;
   const begin = (pkPass) => {
     gl.viewport(0, 0, dz.w, dz.h);
@@ -3928,6 +3984,7 @@ function dzBake(e){
     begin(true); gl.uniform1i(dz.l.uKind, 5); gl.uniform1f(dz.l.uRad, 0); gl.uniform1f(dz.l.uBloom, 0); gl.uniform1f(dz.l.uPeak, 0); gl.uniform1f(dz.l.uThr, 0);
     gl.uniform2f(dz.l.uDir, 1, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, dz.pk); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE0);
     dz.pkTok = tok; ran = true;
   }
   for (const j of jobs) {
@@ -3987,13 +4044,16 @@ function draw(full){
   const e = eff();
   const G = (full === true || !editCrop) ? curGeom : viewG;   // en la herramienta Recortar se pinta la foto entera
   const zNow = full === true ? 1 : view.zs;
+  let dzReady = true;
   { const needDz = e.dzBlur > 0 || e.dzBleed > 0 || e.dzGlow > 0 || e.dzHal > 0 || e.dzGrain > 0 || e.dzAberr > 0;
-    if (needDz && !progDz) progDz = buildProg(gl, true);
-    const pp = needDz ? progDz : progBase; mainPr = pp.pr; loc = pp.l; gl.useProgram(mainPr); gl.bindVertexArray(mainVao); }
+    if (!progBase) { if (full === true || !baseJob.ext) progBaseSync(); else return; }      // el shader principal aún se compila en segundo plano: al acabar se vuelve a pintar
+    let pp = progBase;
+    if (needDz) { pp = dzProgGet(full === true); if (!pp) { pp = progBase; dzReady = false; } }      // sin Dream listo se pinta sin Dream y se repite al acabar
+    mainPr = pp.pr; loc = pp.l; gl.useProgram(mainPr); gl.bindVertexArray(mainVao); }
   const gp = e.grain > 0 ? mainGrain.ensure(e, Math.max(G.w, G.h), zNow) : null;   // puede cambiar de programa/viewport: va antes de configurar nada
   const dzOn = e.dzBlur > 0 || e.dzBleed > 0 || e.dzGlow > 0 || e.dzHal > 0;
-  if (dzOn) dzBake(e);
-  const dzg = e.dzGrain > 0 ? dzGrainBaker.ensure(dzGrainParams(e), Math.max(G.w, G.h), zNow) : null;
+  if (dzOn && dzReady) dzBake(e);
+  const dzg = e.dzGrain > 0 && dzReady ? dzGrainBaker.ensure(dzGrainParams(e), Math.max(G.w, G.h), zNow) : null;
   gl.viewport(0, 0, cv.width, cv.height);
   gl.uniform1i(loc.uTex, 0);
   gl.uniform2f(loc.uRes, cv.width, cv.height);
@@ -4578,14 +4638,16 @@ const GRAIN_TYPES = [
 const swatchURLs = {};
 /* Muestras reales: se renderizan con el mismo shader sobre una rampa de grises y parches de color,
    a escala 1:1 de una foto de unos 12 MP (como al ampliar al 100%). */
-function makeSwatches(){
+async function makeSwatches(){
   try {
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(150 * dpr), H = Math.round(64 * dpr);
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
     if (!g) return;
-    const { pr, l } = buildProg(g);
+    const sj = buildProgStart(g);
+    await new Promise(r => progWhenReady(sj, r));
+    const { pr, l } = buildProgFinish(sj);
     const vao = g.getParameter(g.VERTEX_ARRAY_BINDING);
     const sb = createGrainBaker(g, 512, () => { g.useProgram(pr); g.bindVertexArray(vao); g.activeTexture(g.TEXTURE0); });
     const src = document.createElement('canvas'); src.width = W; src.height = H;
@@ -4602,7 +4664,7 @@ function makeSwatches(){
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
-    GRAIN_TYPES.forEach(tp => {
+    for (const tp of GRAIN_TYPES) {      // una muestra por turno: cada lectura de la GPU es una espera, y así el navegador respira entre una y otra
       const v = { ...DEF, ...tp.p };
       const gp = v.grain > 0 ? sb.ensure(v, 4000, 1) : null;
       g.viewport(0, 0, W, H);
@@ -4613,13 +4675,14 @@ function makeSwatches(){
         g.uniform1f(l.uGrainLod, gp.lod); g.uniform1f(l.uGrainGain, gp.gain); g.uniform2f(l.uGrainEnc, 1, 0); g.activeTexture(g.TEXTURE0); }
       g.drawArrays(g.TRIANGLES, 0, 3);
       swatchURLs[tp.name] = c.toDataURL('image/png');
-    });
+      await new Promise(r => setTimeout(r, 30));
+    }
     const ext = g.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext();
   } catch (e) { console.error(e); }
 }
 const galleryCards = [];
 let swatchesDone = false;
-function swatchesLater(){ if (swatchesDone) return; swatchesDone = true; makeSwatches(); GRAIN_TYPES.forEach((tp, i) => { const b = galleryCards[i], im = b && b.querySelector('img'); if (im && swatchURLs[tp.name]) im.src = swatchURLs[tp.name]; }); }
+function swatchesLater(){ if (swatchesDone) return; swatchesDone = true; makeSwatches().then(() => GRAIN_TYPES.forEach((tp, i) => { const b = galleryCards[i], im = b && b.querySelector('img'); if (im && swatchURLs[tp.name]) im.src = swatchURLs[tp.name]; })); }
 setTimeout(swatchesLater, 2500);
 function clearGallery(){ galleryCards.forEach(b => b.classList.remove('on')); }
 function buildGallery(parent){
@@ -5258,6 +5321,7 @@ renderPills(); renderChips();
 /* Miniaturas de los filtros: la propia foto con cada filtro (sin grano ni polvo), con la misma canalización que la vista y la exportación */
 let thumbSig = '';
 function renderThumbs(list){
+  if (!progBase) return;
   const S = 192, k = S / Math.min(curGeom.w, curGeom.h);
   const w = Math.max(1, Math.round(curGeom.w * k)), h = Math.max(1, Math.round(curGeom.h * k));
   const saved = { active, strength, bypass, view: { ...view }, vals: { ...vals }, curves: JSON.stringify(curves) };
@@ -5270,6 +5334,7 @@ function renderThumbs(list){
     for (const [name, data] of list) {
       let d = null;
       if (data) { d = { ...data }; for (const id of GRAIN_IDS) delete d[id]; delete d.dust; delete d.dzGrain; }
+      if (d && (d.dzBlur > 0 || d.dzBleed > 0 || d.dzGlow > 0 || d.dzHal > 0 || d.dzAberr > 0) && !(progDz && dz.pr)) { dzProgGet(false); continue; }      // Dream aún compilando: sin miniatura hasta que esté (se regenera sola)
       active = d ? { name, data: d } : null;
       draw();
       octx.clearRect(0, 0, S, S);
@@ -7376,15 +7441,20 @@ dlgEl.addEventListener('keyup', ev => ev.stopPropagation());
    para retocarlos o crear los tuyos: Desenfoque (6 modos), Zona (bordes, banda inclinada, tonos), Grano, Resplandor, Halación y Color.
    Todo es independiente de Grano y Efectos (otros valores, otro motor de grano). Un look de Dream es un look más: usa la misma intensidad,
    se guarda con «Guardar look» y sus ajustes se suman con los tuyos. */
-var DZ_IDS = ['dzBlur', 'dzMode', 'dzAngle', 'dzBloom', 'dzEdges', 'dzFocus', 'dzFocusPos', 'dzBalance', 'dzTint', 'dzTintHue', 'dzBleed', 'dzAberr',
+var DZ_IDS = ['dzBlur', 'dzMode', 'dzAngle', 'dzBloom', 'dzEdges', 'dzFocus', 'dzFocusPos', 'dzBalance', 'dzTint', 'dzTintHue', 'dzBleed', 'dzSpec', 'dzAberr',
   'dzGlow', 'dzGlowSize', 'dzGlowMode', 'dzGlowHue', 'dzHal', 'dzHalSize', 'dzHalHue', 'dzHalThr', 'dzGrain', 'dzGrainSize', 'dzGrainMode'];
 var DZ_LOOKS = [
-  ['Noche', 'Autopista', ['#0b1030', '#e0742a'], { fade: 0.28, whites: -0.55, highlights: -0.45, exposure: -0.4, blacks: 0.2, contrast: 0.35, saturation: 0.6, vibrance: 0.35, vignette: -0.5, temp: -0.1, shHue: 235, shSat: 0.7, midHue: 262, midSat: 0.5, hiHue: 14, hiSat: 0.7, dzBlur: 0.38, dzMode: 5, dzBloom: 1, dzEdges: 0.5, dzFocus: 0.45, dzGlow: 0.65, dzGlowSize: 0.7, dzHal: 0.95, dzHalHue: 10, dzHalSize: 0.75, dzHalThr: 0.35, dzAberr: 0.5, dzBleed: 0.5, dzGrain: 0.8, dzGrainSize: 1.1 }],
-  ['Noche', 'Neón', ['#1a0b3a', '#ff4fa3'], { fade: 0.28, whites: -0.55, highlights: -0.45, exposure: -0.4, blacks: 0.2, contrast: 0.35, saturation: 0.6, vibrance: 0.35, vignette: -0.5, shHue: 270, shSat: 0.65, midHue: 300, midSat: 0.45, hiHue: 345, hiSat: 0.5, dzBlur: 0.45, dzMode: 4, dzAngle: 15, dzBloom: 0.6, dzGlow: 0.8, dzGlowMode: 3, dzGlowHue: 36, dzGlowSize: 0.6, dzHal: 1, dzHalHue: 345, dzHalSize: 0.8, dzHalThr: 0.3, dzBleed: 0.6, dzAberr: 0.45, dzGrain: 0.75, dzGrainMode: 3 }],
-  ['Noche', 'Brasas', ['#1b0a10', '#ff7a2a'], { fade: 0.28, whites: -0.55, highlights: -0.45, exposure: -0.45, blacks: 0.2, contrast: 0.35, saturation: 0.6, vibrance: 0.35, vignette: -0.5, temp: 0.3, shHue: 255, shSat: 0.6, midHue: 12, midSat: 0.55, hiHue: 20, hiSat: 0.75, dzBlur: 0.4, dzMode: 6, dzAngle: 10, dzBloom: 0.55, dzGlow: 0.75, dzGlowMode: 3, dzGlowHue: 22, dzHal: 1, dzHalHue: 6, dzHalSize: 0.8, dzHalThr: 0.3, dzBleed: 0.55, dzGrain: 0.75 }],
-  ['Niebla', 'Ventana al mar', ['#3a2d6b', '#f0a89a'], { fade: 0.28, whites: -0.55, highlights: -0.45, exposure: -0.5, blacks: 0.2, contrast: 0.35, saturation: 0.6, vibrance: 0.35, vignette: -0.5, shHue: 245, shSat: 0.75, midHue: 235, midSat: 0.6, hiHue: 15, hiSat: 0.5, dzBlur: 0.42, dzMode: 2, dzBloom: 0.5, dzTint: 0.3, dzTintHue: 250, dzGlow: 0.6, dzGlowMode: 2, dzGlowSize: 0.7, dzHal: 0.85, dzHalHue: 8, dzHalSize: 0.7, dzHalThr: 0.35, dzBleed: 0.4, dzGrain: 0.75 }],
-  ['Niebla', 'Velo nocturno', ['#10283a', '#5fb8c4'], { fade: 0.28, whites: -0.55, highlights: -0.45, exposure: -0.45, blacks: 0.2, contrast: 0.35, saturation: 0.6, vibrance: 0.35, vignette: -0.5, shHue: 200, shSat: 0.7, midHue: 215, midSat: 0.5, hiHue: 25, hiSat: 0.5, dzBlur: 0.5, dzMode: 3, dzFocus: 0.3, dzBloom: 0.5, dzGlow: 0.7, dzGlowMode: 2, dzGlowSize: 0.8, dzHal: 0.6, dzHalHue: 20, dzBleed: 0.4, dzGrain: 0.75 }],
-  ['Niebla', 'Crepúsculo', ['#2b2a66', '#ff9a73'], { fade: 0.28, whites: -0.55, highlights: -0.45, exposure: -0.4, blacks: 0.2, contrast: 0.35, saturation: 0.6, vibrance: 0.35, vignette: -0.5, shHue: 265, shSat: 0.7, midHue: 290, midSat: 0.5, hiHue: 5, hiSat: 0.5, dzBlur: 0.4, dzMode: 1, dzBloom: 0.6, dzEdges: 0.4, dzFocus: 0.4, dzGlow: 0.65, dzHal: 0.75, dzHalHue: 350, dzAberr: 0.5, dzBleed: 0.5, dzGrain: 0.8 }],
+  ['Noche', 'Autopista', ['#0b1030', '#e0742a'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.7, dzMode: 6, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.5, temp: -0.1, shHue: 235, shSat: 0.7, midHue: 262, midSat: 0.5, hiHue: 14, hiSat: 0.7, dzAngle: 8, dzHalHue: 12 }],
+  ['Noche', 'Neón', ['#1a0b3a', '#ff4fa3'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.85, dzMode: 1, dzBloom: 1, dzGlow: 0.8, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.35, shHue: 270, shSat: 0.65, midHue: 300, midSat: 0.45, hiHue: 345, hiSat: 0.5, dzHalHue: 340 }],
+  ['Noche', 'Brasas', ['#1b0a10', '#ff7a2a'], { exposure: -0.3, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.5, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.85, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.5, temp: 0.3, shHue: 255, shSat: 0.6, midHue: 12, midSat: 0.55, hiHue: 20, hiSat: 0.75, dzHalHue: 6 }],
+  ['Noche', 'Feria', ['#2a1a6b', '#ff5a2a'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.95, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.4, dzSpec: 0.75, shHue: 250, shSat: 0.6, midHue: 275, midSat: 0.4, hiHue: 18, hiSat: 0.6, dzHalHue: 8 }],
+  ['Niebla', 'Ventana al mar', ['#3a2d6b', '#f0a89a'], { exposure: -0.1, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.1, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 1.0, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.3, shHue: 245, shSat: 0.75, midHue: 235, midSat: 0.6, hiHue: 15, hiSat: 0.5, dzHalHue: 15 }],
+  ['Niebla', 'Velo nocturno', ['#10283a', '#5fb8c4'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.8, dzMode: 3, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.5, shHue: 200, shSat: 0.7, midHue: 215, midSat: 0.5, hiHue: 25, hiSat: 0.5, dzFocus: 0.3 }],
+  ['Niebla', 'Crepúsculo', ['#2b2a66', '#ff9a73'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.9, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.4, shHue: 265, shSat: 0.7, midHue: 290, midSat: 0.5, hiHue: 5, hiSat: 0.5, dzHalHue: 5 }],
+  ['Luz', 'Hora azul', ['#0d2a6b', '#4ab3ff'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.95, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.9, temp: -0.15, shHue: 225, shSat: 0.7, midHue: 215, midSat: 0.5, hiHue: 30, hiSat: 0.5, dzHalHue: 20 }],
+  ['Luz', 'Gasolinera', ['#101a40', '#ffc04a'], { exposure: -0.2, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.85, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.8, temp: 0.05, shHue: 230, shSat: 0.7, midHue: 220, midSat: 0.4, hiHue: 40, hiSat: 0.6, dzHalHue: 30 }],
+  ['Luz', 'Daydream', ['#6a4aa8', '#ff8fb0'], { exposure: 0.0, contrast: 0.3, saturation: 0.4, vibrance: 0.4, fade: 0.12, highlights: -0.2, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.9, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.3, shHue: 260, shSat: 0.5, midHue: 300, midSat: 0.4, hiHue: 350, hiSat: 0.4, dzHalHue: 350 }],
+  ['Luz', 'Interior', ['#14143a', '#ff7a3a'], { exposure: -0.3, contrast: 0.3, saturation: 0.5, vibrance: 0.4, fade: 0.04, highlights: -0.3, whites: -0.25, vignette: -0.4, dzGrain: 0.85, dzGrainSize: 1.1, dzBlur: 0.8, dzMode: 1, dzBloom: 1, dzGlow: 0.6, dzGlowSize: 0.7, dzHal: 0.7, dzHalSize: 0.55, dzHalThr: 0.4, dzBleed: 0.3, dzSpec: 0.6, shHue: 240, shSat: 0.6, midHue: 255, midSat: 0.5, hiHue: 25, hiSat: 0.7 }],
 ];
 function isDreamLook(n){ return DZ_LOOKS.some(l => l[1] === n); }
 const dzUserLooks = () => Object.entries(userPresets).filter(([, d]) => DZ_IDS.some(id => id !== 'dzMode' && id in d)).map(([n, d]) => ['Míos', n, ['#26262a', '#5a5a64'], d, true]);
@@ -7439,7 +7509,7 @@ const DZ_PIECES = [
   ['grain', 'Grano', 'i-grain', [['dzGrain', 'Cantidad'], ['dzGrainSize', 'Tamaño']], ['dzGrainMode', ['Fino', 'Medio', 'Grueso', 'Con color'], 2, 'Tipo de grano']],
   ['glow', 'Resplandor', 't-glow', [['dzGlow', 'Intensidad'], ['dzGlowSize', 'Radio'], ['dzGlowHue', 'Color']], ['dzGlowMode', ['Suave', 'Niebla', 'Color'], 1, 'Modo del resplandor']],
   ['hal', 'Halación', 't-hal', [['dzHal', 'Intensidad'], ['dzHalSize', 'Tamaño'], ['dzHalHue', 'Color'], ['dzHalThr', 'Umbral']]],
-  ['color', 'Color', 't-bleed', [['dzBleed', 'Sangrado de color'], ['dzAberr', 'Aberración'], ['dzTint', 'Tinte del desenfoque'], ['dzTintHue', 'Tono del tinte']]],
+  ['color', 'Color', 't-bleed', [['dzBleed', 'Sangrado de color'], ['dzSpec', 'Espectro de luces'], ['dzAberr', 'Aberración'], ['dzTint', 'Tinte del desenfoque'], ['dzTintHue', 'Tono del tinte']]],
 ];
 DZ_PIECES.forEach(([k, title, icon, items, pill]) => {
   const d = addGroup(dzPanel, title, k === 'blur', items);
