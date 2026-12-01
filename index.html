@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.11.30-hdr5">
+<meta name="app-version" content="2026.12.01-hdr6">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6466,8 +6466,8 @@ function libMakeThumb(){
   return url;
 }
 /* Reduce una imagen a una miniatura de 640 px: se baja a la mitad varias veces (mucho más nítido que un solo salto) */
-function libScaleThumb(bmp){
-  const S = 640, k = Math.min(1, S / Math.max(bmp.width, bmp.height));
+function libScaleCv(bmp, S){
+  const k = Math.min(1, S / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
   let cur = bmp, cw = bmp.width, ch = bmp.height;
   while (cw / 2 >= w * 1.15 && ch / 2 >= h * 1.15) {
@@ -6478,8 +6478,9 @@ function libScaleThumb(bmp){
   }
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.83);
+  return c;
 }
+function libScaleThumb(bmp){ return libScaleCv(bmp, 640).toDataURL('image/jpeg', 0.83); }
 async function libQuickThumb(file){      // para varias fotos añadidas de golpe (sin abrirlas en el editor)
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -6506,13 +6507,46 @@ async function libThumbUpgrade(){
         const bmp = await createImageBitmap(rec.blob); const url = libScaleThumb(bmp); if (bmp.close) bmp.close();
         await libTx(['meta'], 'readwrite', mm => { const rq = mm.get(m.id); rq.onsuccess = () => { const c = rq.result; if (c) { c.thumb = url; c.thumbV = 2; mm.put(c); } }; });
         m.thumb = url; m.thumbV = 2;
-        const card = libCards.get(m.id), im = card && card.querySelector('.lc-im img'); if (im) im.src = url;
+        const card = libCards.get(m.id), im = card && card.querySelector('.lc-im img'); if (im && !im.dataset.hi) im.src = url;
       } catch (e) { console.warn('miniatura', e); }
       await new Promise(r => setTimeout(r, 60));
     }
   } finally { libTuRun = false; }
 }
 const libTuSkip = new Set();
+
+/* Calidad según la pantalla: si una tarjeta necesita más píxeles de los que tiene su miniatura (PC grande, pantallas 4K, zoom…),
+   se usa la vista previa grande guardada (2048 px) reducida al tamaño justo. En pantallas pequeñas basta la miniatura y no se gasta nada. */
+const libHiCache = new Map();          // «id|px» → dirección de la imagen
+let libHiIO = null;
+function libHiWatch(){
+  if (libHiIO) { libHiIO.disconnect(); libHiIO = null; }
+  if (!('IntersectionObserver' in window)) return;
+  libHiIO = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { libHiIO.unobserve(en.target); libHiLoad(en.target); } }), { root: libScroll, rootMargin: '400px 0px' });
+  libGrid.querySelectorAll('.lc').forEach(c => libHiIO.observe(c));
+}
+async function libHiLoad(card){
+  try {
+    const m = libMeta.find(x => x.id === card.dataset.id), img = card.querySelector('.lc-im img');
+    if (!m || !m.pv || !img) return;
+    const wcss = card.getBoundingClientRect().width; if (!wcss) return;
+    const ar = libAr(m) || 1, dpr = Math.min(3, window.devicePixelRatio || 1);
+    const need = Math.ceil(wcss * Math.max(1, 1 / ar) * dpr);               // lado largo que se ve de verdad, en píxeles
+    const have = (m.thumbV || 0) >= 2 ? 640 : 360;
+    if (need <= have * 0.9) return;                                          // la miniatura ya da de sobra
+    const tier = Math.min(2048, Math.ceil(need / 128) * 128), key = m.id + '|' + tier;
+    let url = libHiCache.get(key);
+    if (!url) {
+      if (libHiCache.size > 300) return;                                     // tope de memoria
+      const rec = await libGet('files', m.id + '/pv'); if (!rec || !rec.blob) return;
+      const bmp = await createImageBitmap(rec.blob);
+      const cv2 = libScaleCv(bmp, tier); if (bmp.close) bmp.close();
+      const blob = await new Promise(r => cv2.toBlob(r, 'image/jpeg', 0.86)); if (!blob) return;
+      url = URL.createObjectURL(blob); libHiCache.set(key, url);
+    }
+    if (card.isConnected && libCards.get(m.id) === card) { img.src = url; img.dataset.hi = String(tier); }
+  } catch (e) { console.warn('miniatura grande', e); }
+}
 
 /* Guardado automático */
 function libSchedule(now){
@@ -6854,6 +6888,7 @@ function libRender(){
   libSelUpdate();
   const tot = list.reduce((a, m) => a + (m.size || 0), 0);
   libInfo.textContent = libBfMsg || (!libOK ? 'No disponible en este navegador' : list.length ? list.length + (list.length === 1 ? ' foto' : ' fotos') + ' · ' + libBytes(tot) + ' en este dispositivo' : '');
+  libHiWatch();
 }
 let libRz = 0, libCols0 = 0;
 addEventListener('resize', () => { clearTimeout(libRz); libRz = setTimeout(() => { if (!libEl.hidden && libCols() !== libCols0) { libCols0 = libCols(); libRender(); } }, 120); });
