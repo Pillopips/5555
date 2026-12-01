@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.01-hdr6">
+<meta name="app-version" content="2026.12.01-hdr7">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3735,9 +3735,11 @@ function createGrainBaker(g, T, restore, opts){
     const sdAt = sd[k] * (1 - fr) + sd[Math.min(k + 1, 11)] * fr;     // intensidad que tendría el grano reducido de verdad
     return { lod: k, gain: Math.min(4, sdAt / sd[k] * Math.max(1, GRAIN_FLOOR / sdAt)) };
   }
-  return { ensure, T, get tex(){ return S.out; }, _S: S };
+  return { ensure, warm(){ if (!S.out) { init(); restore(); } }, T, get tex(){ return S.out; }, _S: S };
 }
 const mainGrain = createGrainBaker(gl, GRAIN_T, () => { gl.useProgram(mainPr); gl.bindVertexArray(mainVao); gl.activeTexture(gl.TEXTURE0); });
+let grainWarmT = 0;
+function warmGrainLater(){ clearTimeout(grainWarmT); grainWarmT = setTimeout(() => { try { if (hasImage && !hDown) mainGrain.warm(); } catch (e) { console.warn('grano', e); } }, 1500); }
 
 /* ====================== DREAM: MOTOR ======================
    El desenfoque de Dream no se calcula en el shader principal: se hornea aparte, UNA vez por cambio de sus ajustes, en una textura de
@@ -6552,7 +6554,7 @@ async function libHiLoad(card){
 function libSchedule(now){
   if (!libId || !libOK) return;
   libVer++;
-  clearTimeout(libTimer); libTimer = setTimeout(libTick, now ? 40 : 1600);
+  clearTimeout(libTimer); libTimer = setTimeout(libTick, now ? 40 : 2400);
 }
 function libTick(){
   libTimer = 0;
@@ -6581,7 +6583,7 @@ async function libSaveNow(withThumb){
   const gone = [...libSavedLids].filter(l => !used.has(l));
   let thumb = cur.thumb, thumbDone = false;
   let big = null;
-  if (withThumb) { const t = libMakeThumb(); if (t) { thumb = t; thumbDone = true; try { const bc = libMakeBig(); if (bc) big = await new Promise(r => bc.toBlob(r, 'image/jpeg', 0.88)); } catch (e) { console.error(e); } } }
+  if (withThumb) { try { const bc = libMakeBig(); if (bc) { thumb = libScaleCv(bc, 640).toDataURL('image/jpeg', 0.83); thumbDone = true; big = await new Promise(r => bc.toBlob(r, 'image/jpeg', 0.88)); } } catch (e) { console.error(e); } }
   const mv = libMaskVer;
   if (mv !== libMaskSaved) libMaskPack = await libPackMask();
   if (libId !== id) return;
@@ -7581,6 +7583,7 @@ var HDRB = null;
     if (url) { URL.revokeObjectURL(url); url = null; }
     if (boostTex) { gl.deleteTexture(boostTex); boostTex = null; boostFor = null; }
     sw.classList.toggle('show', avail());
+    try { warmGrainLater(); } catch (e) {}
     const hf = window.__lastHeic; window.__lastHeic = null;
     if (hf && !HDRB && window.__nativeHdrMap) {        // HEIC de iPhone en la app nativa: Core Image calcula el realce de Apple y el editor lo usa como mapa
       const tk = imgToken;
