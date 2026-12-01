@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.01-hdr8">
+<meta name="app-version" content="2026.12.01-hdr9">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2445,8 +2445,11 @@ function eff(){
   return e;
 }
 const layerDelta = id => (active && id in active.data && !HUE_LAYER.has(id)) ? (active.data[id] - DEF[id]) * strength * fgScale(id) : 0;
-const getE = id => eff()[id];
-const setE = (id, v) => { vals[id] = v - layerDelta(id); };
+/* Estilo VSCO: el filtro es una capa aparte. Los deslizadores muestran SOLO tus ajustes (el filtro no los mueve) y lo que cambias se suma encima de la capa del
+   filtro. Dream es la excepción: sus controles dan forma al propio look, así que enseñan el valor efectivo. */
+const uiEff = id => id.charAt(0) === 'd' && id.charAt(1) === 'z';
+const getE = id => uiEff(id) ? eff()[id] : vals[id];
+const setE = (id, v) => { vals[id] = uiEff(id) ? v - layerDelta(id) : v; };
 
 /* Recorte / geometría */
 const geo = { angle: 0, aspect: 'orig', land: true, q: 0, flip: false, rect: null };   // rect: marco manual {w,h,ox,oy} (null = automático, centrado y lo más grande posible)
@@ -5284,7 +5287,7 @@ function renderThumbs(list){
 function ensureThumbs(){
   if (!hasImage || !curGeom || (curTab !== 'filters' && curTab !== 'dream')) return;
   const sig = imgToken + '|' + JSON.stringify(geo);
-  if (sig !== thumbSig) for (const k in thumbURL) delete thumbURL[k];
+  if (sig !== thumbSig) { for (const k in thumbURL) delete thumbURL[k]; try { tileEls.forEach(t => { const im = t[1] && t[1].firstChild, x = im && im.querySelector && im.querySelector('img'); if (x) x.remove(); }); } catch (e) {} }
   thumbSig = sig;
   const todo = filterEntries().filter(([n]) => !thumbURL[n]);
   if (!todo.length) return;
@@ -5298,7 +5301,7 @@ async function ensureThumbsAsync(todo, sig){
     if (hDown || (typeof libBusy !== 'undefined' && libBusy)) { await wait(150); continue; }
     const part = todo.slice(i, i + 4); i += 4;
     renderThumbs(part);
-    part.forEach(([n]) => { const e = tileEls.find(t => t[0] === n); const im = e && e[1].firstChild; if (im && thumbURL[n] && !im.querySelector('img')) { const img = document.createElement('img'); img.alt = ''; img.src = thumbURL[n]; im.appendChild(img); } });
+    part.forEach(([n]) => { const e = tileEls.find(t => t[0] === n); const im = e && e[1].firstChild; if (im && thumbURL[n]) { const old = im.querySelector('img'); if (old) old.src = thumbURL[n]; else { const img = document.createElement('img'); img.alt = ''; img.src = thumbURL[n]; im.appendChild(img); } } });
     await wait(24);
   }
   if (run === thumbRun && typeof dzRender === 'function') dzRender();
@@ -5817,6 +5820,20 @@ fileIn.onchange = () => { const fs = [...fileIn.files]; Promise.resolve(fs.lengt
 ['dragleave','drop'].forEach(e => stage.addEventListener(e, () => stage.classList.remove('drag')));
 stage.addEventListener('drop', ev => { ev.preventDefault(); const fs = [...ev.dataTransfer.files]; if (fs.length > 1) libImportMany(fs); else loadFile(fs[0]); });
 document.getElementById('btnOpen2').onclick = () => fileIn.click();
+/* Soltar fotos sobre la galería (si no, el navegador abre el archivo en otra pestaña) */
+(function(){
+  const hasFiles = ev => !!(ev.dataTransfer && [...(ev.dataTransfer.types || [])].includes('Files'));
+  const L = document.getElementById('lib');
+  const st = document.createElement('style'); st.textContent = '#lib.drag::after{content:"Suelta las fotos para añadirlas";position:absolute;inset:10px;z-index:80;display:flex;align-items:center;justify-content:center;border:2px dashed rgba(255,255,255,.55);border-radius:18px;background:rgba(0,0,0,.55);color:#fff;font:600 16px/1.2 system-ui,sans-serif;pointer-events:none}'; document.head.appendChild(st);
+  ['dragenter','dragover'].forEach(e => document.addEventListener(e, ev => { if (!hasFiles(ev)) return; ev.preventDefault(); if (L && !L.hidden) L.classList.add('drag'); }));
+  document.addEventListener('dragleave', ev => { if (L && (!ev.relatedTarget || !L.contains(ev.relatedTarget))) L.classList.remove('drag'); });
+  document.addEventListener('drop', ev => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    if (L) L.classList.remove('drag');
+    if (L && !L.hidden) { const fs = [...ev.dataTransfer.files]; if (fs.length) { try { libBfStop = true; } catch (e) {} libImportMany(fs); } }
+  });
+})();
 
 /* Original (mantener) y zoom */
 const bo = document.getElementById('btnOrig');
@@ -5952,7 +5969,7 @@ document.getElementById('btnExport').onclick = async () => {
 /* Indicadores de «editado» (herramientas y grupos) */
 function updateDots(){
   const E = eff();
-  const mod = id => !NOMOD_IDS.has(id) && Math.abs(E[id] - DEF[id]) > 1e-6;
+  const mod = id => !NOMOD_IDS.has(id) && Math.abs((uiEff(id) ? E[id] : vals[id]) - DEF[id]) > 1e-6;
   const set = (t, on) => { const el = document.querySelector('#rail .rt[data-tab="' + t + '"]'); if (el) el.classList.toggle('mod', !!on); };
   set('filters', active); set('adjust', ADJ_IDS.some(mod) || (isDock() && !curvesAllId(curves)));
   if (window.__cvSync) __cvSync(); set('curves', !curvesAllId(curves)); set('grain', GRAIN_IDS.some(mod)); set('fx', FX_IDS.some(mod)); set('dream', (typeof DZ_IDS !== 'undefined' && DZ_IDS.some(mod)) || (!!active && typeof isDreamLook === 'function' && isDreamLook(active.name)));
