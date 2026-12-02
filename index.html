@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.01-hdr10">
+<meta name="app-version" content="2026.12.02-hdr11">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3451,8 +3451,9 @@ function applyGeom(){
   drawGuides();
   updateZoomUI();
 }
-addEventListener('resize', () => applyGeom());
-if (window.ResizeObserver) new ResizeObserver(() => applyGeom()).observe(stage);
+const geomNow = () => { applyGeom(); if (hasImage && curGeom && viewG) { try { draw(); } catch (e) { console.error(e); } } };
+addEventListener('resize', geomNow);
+if (window.ResizeObserver) new ResizeObserver(geomNow).observe(stage);
 
 /* ====================== CAPAS (motor) ======================
    Hasta 4 capas sobre la foto base: fotos (doble exposición, texturas), fugas de luz y polvo. Cada una tiene opacidad, modo de mezcla
@@ -3719,6 +3720,7 @@ function createGrainBaker(g, T, restore, opts){
     g.bindFramebuffer(g.FRAMEBUFFER, null);
     if (!ok) throw new Error('Este navegador no puede generar el grano (texturas de coma flotante no disponibles)');
     S.w0 = noise((opts && opts.seed) || 1);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
   }
   const gk = (sig, R) => { const a = new Float64Array(2 * R + 1); let s = 0;
     for (let k = -R; k <= R; k++) { const w = Math.exp(-k * k / (2 * sig * sig)); a[k + R] = w; s += w; }
@@ -3795,7 +3797,7 @@ function createGrainBaker(g, T, restore, opts){
     [GB_NOISE_FS, GB_BLUR_FS, GB_FINAL_FS].forEach(startProg);
     const poll = () => { if (S.out) return;
       const ready = !ext || [...pre.values()].every(p => g.getProgramParameter(p, ext.COMPLETION_STATUS_KHR));
-      if (ready) { try { init(); restore(); } catch (e) { console.warn('grano', e); } } else setTimeout(poll, 50); };
+      if (ready) { try { init(); g.bindFramebuffer(g.FRAMEBUFFER, null); restore(); } catch (e) { console.warn('grano', e); } } else setTimeout(poll, 50); };
     setTimeout(poll, 0);
   }
   return { ensure, warm, T, get tex(){ return S.out; }, _S: S };
