@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.02-hdr12">
+<meta name="app-version" content="2026.12.02-hdr13">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6000,10 +6000,66 @@ function toast(msg, o = {}){            // aviso flotante; con o.label añade un
   t.classList.add('on');
   if (o.ms !== 0) toastT = setTimeout(() => t.classList.remove('on'), o.ms || 2400);
 }
+/* Visor de descarga. Un <a download> en la app de iPhone (o en la web instalada en iOS) hace que la propia ventana navegue a la foto y esa
+   pantalla no tiene botón de volver. En esos casos se guarda por el puente nativo o se enseña la foto aquí, con «Cerrar» y «Compartir». */
+const isAppleTouch = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandaloneWeb = () => { try { return !!navigator.standalone || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; } };
+const noDownloadNav = () => !!window.__NATIVE || (isAppleTouch() && isStandaloneWeb());
+function showBlobViewer(b, name){
+  if (!document.getElementById('blobViewCss')) {
+    const st = document.createElement('style'); st.id = 'blobViewCss';
+    st.textContent = '#blobView{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#08080a;color:#ececf0;font-family:-apple-system,system-ui,sans-serif;font-size:14px;line-height:1.35;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}'
+      + '#blobView .bvBar{display:flex;align-items:center;gap:8px;padding:10px 12px}#blobView .bvName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}'
+      + '#blobView button{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:#ececf0;color:#1a1a1d;font-weight:700;font-size:14px}#blobView button.bvClose{background:#3a3a40;color:#ececf0}'
+      + '#blobView .bvBody{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 12px;overflow:auto}'
+      + '#blobView img{max-width:100%;max-height:100%;object-fit:contain;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}'
+      + '#blobView .bvRow{display:flex;align-items:center;gap:8px;width:100%;max-width:520px;padding:6px 0}#blobView .bvHint{padding:10px 16px 16px;text-align:center;opacity:.75}';
+    document.head.appendChild(st);
+  }
+  const url = URL.createObjectURL(b), isImg = /^image\//.test(b.type || '');
+  let el = document.getElementById('blobView');
+  if (el && (isImg || !el.querySelector('.bvRow'))) { el.remove(); el = null; }
+  const mkShare = () => {
+    let file = null; try { file = new File([b], name, { type: b.type || 'application/octet-stream' }); } catch (e) {}
+    if (!file || !navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) return null;
+    const sb = document.createElement('button'); sb.type = 'button'; sb.textContent = 'Compartir';
+    sb.onclick = () => { navigator.share({ files: [file] }).catch(() => {}); };
+    return sb;
+  };
+  if (el) {                                              // varios archivos no imagen (copia de seguridad en partes): una fila por archivo
+    const row = document.createElement('div'); row.className = 'bvRow';
+    const nm = document.createElement('span'); nm.className = 'bvName'; nm.textContent = name; row.appendChild(nm);
+    const sb = mkShare(); if (sb) row.appendChild(sb);
+    el.querySelector('.bvBody').appendChild(row); return;
+  }
+  el = document.createElement('div'); el.id = 'blobView'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Guardar archivo');
+  const bar = document.createElement('div'); bar.className = 'bvBar';
+  const nm = document.createElement('span'); nm.className = 'bvName'; nm.textContent = name; bar.appendChild(nm);
+  if (isImg) { const sb = mkShare(); if (sb) bar.appendChild(sb); }
+  const cl = document.createElement('button'); cl.type = 'button'; cl.className = 'bvClose'; cl.textContent = 'Cerrar'; bar.appendChild(cl);
+  const body = document.createElement('div'); body.className = 'bvBody';
+  const hint = document.createElement('div'); hint.className = 'bvHint';
+  if (isImg) {
+    const im = document.createElement('img'); im.alt = name; im.src = url; body.appendChild(im);
+    hint.textContent = 'Mantén pulsada la foto y elige «Añadir a Fotos» (o «Guardar en Archivos»).';
+  } else {
+    const row = document.createElement('div'); row.className = 'bvRow';
+    const n2 = document.createElement('span'); n2.className = 'bvName'; n2.textContent = name; row.appendChild(n2);
+    const sb = mkShare(); if (sb) row.appendChild(sb); body.appendChild(row);
+    hint.textContent = 'Desde aquí no se puede descargar el archivo: usa «Compartir» → «Guardar en Archivos».';
+  }
+  el.append(bar, body, hint); document.body.appendChild(el);
+  const close = () => { el.remove(); removeEventListener('keydown', onKey); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+  const onKey = ev => { if (ev.key === 'Escape') close(); };
+  cl.onclick = close; body.onclick = ev => { if (ev.target === body) close(); }; addEventListener('keydown', onKey); cl.focus();
+}
 function downloadBlob(b, name){
+  if (window.__NATIVE && /^image\//.test(b.type || '') && typeof window.deliverFile === 'function') { window.deliverFile(b, name, b.type); return 'native'; }   // app nativa: por el puente, a Fotos / galería
+  if (noDownloadNav()) { showBlobViewer(b, name); return 'viewer'; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(b); a.download = name;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return 'download';
 }
 async function deliverFile(b, name, type){
   toast(null);
@@ -7082,6 +7138,7 @@ let bkBusy = false;
 const bkMsg = t => { document.getElementById('bkMsg').textContent = t || ''; };
 function bkLock(on){ bkBusy = on; ['btnBkExp', 'btnBkImp'].forEach(i => { document.getElementById(i).disabled = on; }); }
 function bkDownload(f){
+  if (noDownloadNav()) { showBlobViewer(f, f.name); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 180000);
 }
@@ -7718,8 +7775,8 @@ var HDRB = null;
       const sb = await pS, gb = await toBlobP(bC, 0.92);
       const sdr = tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm = new Uint8Array(await gb.arrayBuffer());
       const out = new Blob([assemble(sdr, gm, gmax())], { type: 'image/jpeg' });
-      if (window.__nativeHdr && !asDownload) { await window.__nativeHdr(sdr, gm, gmax(), out, fileName + '-HDR.jpg'); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería
-      if (asDownload) { downloadBlob(out, fileName + '-HDR.jpg'); toast('HDR descargado: ábrelo en Archivos'); }
+      if (window.__nativeHdr) { await window.__nativeHdr(sdr, gm, gmax(), out, fileName + '-HDR.jpg'); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería (también desde el botón de la barra: un <a download> dejaría la ventana de la app atrapada en la foto)
+      if (asDownload) { const how = downloadBlob(out, fileName + '-HDR.jpg'); toast(how === 'viewer' ? 'Mantén pulsada la foto y elige «Añadir a Fotos»' : 'HDR descargado: ábrelo en Archivos'); }
       else await deliverFile(out, fileName + '-HDR.jpg', 'image/jpeg');
     } catch (e) { console.error(e); applyGeom(); toast('No se pudo exportar en HDR: ' + (e && e.message || e)); }
   }
