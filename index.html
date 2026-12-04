@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.04-hdr17">
+<meta name="app-version" content="2026.12.04-hdr18">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -7635,9 +7635,9 @@ var HDRB = null;
 (function () {
   const sw = document.getElementById('hdrSw'), layer = document.getElementById('hdrLayer'), clip = document.getElementById('hdrClip'), img = document.getElementById('hdrImg');
   const bar = document.getElementById('hdrBar'), stat = document.getElementById('hdrStat'), amt = document.getElementById('hdrAmt');
-  const MIN_FRAC = 0.001;                 // fracción mínima de la imagen con realce para ofrecer HDR
+  const MIN_FRAC = 0;                 // fracción mínima de la imagen con realce para ofrecer HDR
   let mode = false, boostTex = null, boostFor = null, cache = null, sigNow = '', sigDone = '', timer = 0, busy = false, url = null, tokImg = 0, preT = 0;
-  const avail = () => !!(hasImage && HDRB && HDRB.frac >= MIN_FRAC);
+  const avail = () => !!(hasImage && HDRB && HDRB.frac >= MIN_FRAC);      // hdr18: cualquier foto con datos HDR (DNG, HEIC nativo); el realce de luces siempre se calcula
   const gmax = () => 2 * (+amt.value / 100);
 
   /* ---------- JPEG con mapa de ganancia ---------- */
@@ -7698,7 +7698,22 @@ var HDRB = null;
     boostTex = t; boostFor = HDRB; return t;
   }
   /* Pinta el mapa a tamaño completo (zoom 1: lectura directa, sin mipmaps) con el recorte/giro actuales y lo reduce a bw×bh. Después hay que llamar a applyGeom(). */
-  function renderBoost(bw, bh) {
+  /* El mapa que trae el ProRAW casi no sube nada (en tus DNG, entre el 0 y el 1,6 % de la imagen con más de 1/4 de paso). Se le suma un realce de luces
+     calculado con el brillo de la foto ya editada: desde el 62 % de brillo empieza a subir y en blanco puro llega al máximo (2 pasos × la intensidad). */
+  function lumaBoost(srcC, o, bw, bh) {
+    const t = document.createElement('canvas'); t.width = bw; t.height = bh;
+    const tc = t.getContext('2d', { willReadFrequently: true }); tc.imageSmoothingEnabled = true; tc.imageSmoothingQuality = 'high'; tc.drawImage(srcC, 0, 0, bw, bh);
+    const sd = tc.getImageData(0, 0, bw, bh).data, oc = o.getContext('2d', { willReadFrequently: true }), od = oc.getImageData(0, 0, bw, bh), d = od.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const y = (0.2126 * sd[i] + 0.7152 * sd[i + 1] + 0.0722 * sd[i + 2]) / 255;
+      let w = (y - 0.62) / 0.38; w = w < 0 ? 0 : w > 1 ? 1 : w; w = w * w * (3 - 2 * w);
+      const v = Math.max(d[i], Math.round(w * 255)); d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    oc.putImageData(od, 0, 0);
+  }
+  function renderBoost(bw, bh, srcSdr) {
+    const snap = document.createElement('canvas'); snap.width = bw; snap.height = bh;      // copia reducida de la foto editada, antes de que el sombreador reutilice el lienzo
+    { const sc = snap.getContext('2d'); sc.imageSmoothingEnabled = true; sc.imageSmoothingQuality = 'high'; sc.drawImage(srcSdr || cv, 0, 0, bw, bh); }
     const G = curGeom, sv = { bypass, ly: layersSuppress, sm: brushSt.showMask, sk: skinView };
     const o = document.createElement('canvas'); o.width = bw; o.height = bh;
     try {
@@ -7710,6 +7725,7 @@ var HDRB = null;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
       bypass = sv.bypass; layersSuppress = sv.ly; brushSt.showMask = sv.sm; skinView = sv.sk;
     }
+    try { lumaBoost(snap, o, bw, bh); } catch (e) { console.error(e); }
     return o;
   }
   const toBlobP = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
@@ -7753,7 +7769,7 @@ var HDRB = null;
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 20)));
       const sdrC = libMakeBig(); if (!sdrC) throw new Error('no se pudo renderizar');
       const bw = Math.max(1, Math.round(sdrC.width / 4)), bh = Math.max(1, Math.round(sdrC.height / 4));
-      const bC = renderBoost(bw, bh);
+      const bC = renderBoost(bw, bh, sdrC);
       applyGeom(); draw();
       const [sb, gb] = await Promise.all([toBlobP(sdrC, 0.92), toBlobP(bC, 0.92)]);
       if (tok !== imgToken) { busy = false; return; }
