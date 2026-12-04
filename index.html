@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.04-hdr16">
+<meta name="app-version" content="2026.12.04-hdr17">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6780,7 +6780,7 @@ async function libSaveNow(withThumb){
   await libTx(['meta', 'state', 'files'], 'readwrite', (m, s, f) => {
     writes.forEach(w => f.put(w)); gone.forEach(l => f.delete(id + '/' + l));
     if (big) f.put({ id: id + '/pv', blob: big });
-    s.put({ id, st, lmap, mask: libMaskPack }); m.put(meta);
+    s.put({ id, st, lmap, mask: libMaskPack, hdr: (window.hdrGet && window.hdrGet()) || null }); m.put(meta);
   });
   writes.forEach(w => libSavedLids.add(w.id.slice(id.length + 1))); gone.forEach(l => libSavedLids.delete(l));
   libMaskSaved = mv; libSavedVer = ver; if (thumbDone) libThumbVer = ver;
@@ -6860,6 +6860,7 @@ async function libOpen(id, card){
     if (imgToken === tok) { libId = prev; return; }
     libSavedLids.clear(); libMaskPack = null;
     try { if (rec) await libRestoreState(rec); } catch (e) { console.error(e); libMsg('Se abrió la foto, pero no se pudieron recuperar todos los ajustes'); }
+    try { if (rec && rec.hdr && window.hdrSet) hdrSet(rec.hdr); } catch (e) { console.error(e); }
     histInit(); ensureThumbs();
     libMaskPack = (rec && rec.mask) || null; libMaskSaved = libMaskVer;
     libCur = meta; libVer = 1; libSavedVer = 1; libThumbVer = (meta.stale || !meta.thumb || meta.pv !== 2) ? -1 : 1;
@@ -7375,6 +7376,7 @@ async function libOpenQuiet(id){               // como libOpen pero sin cerrar l
   if (imgToken === tok) throw new Error('No se pudo abrir la foto');
   libSavedLids.clear(); libMaskPack = null;
   try { if (rec) await libRestoreState(rec); } catch (e) { console.error(e); }
+  try { if (rec && rec.hdr && window.hdrSet) hdrSet(rec.hdr, true); } catch (e) { console.error(e); }      // en silencio: solo lo recuerda para no perderlo al volver a guardar
   histInit();
   libMaskPack = (rec && rec.mask) || null; libMaskSaved = libMaskVer;
   libCur = meta; libVer = 1; libSavedVer = 1; libThumbVer = (meta.stale || !meta.thumb || meta.pv !== 2) ? -1 : 1;
@@ -7771,17 +7773,22 @@ var HDRB = null;
   const _rd = requestDraw;
   requestDraw = function () { _rd.apply(this, arguments); onDraw(); };
 
+  let held = null;         // estado HDR recordado de la galería (puede estar a la espera de que la foto admita HDR)
+  window.hdrGet = () => mode ? { on: true, amt: +amt.value } : (held && held.on ? { on: true, amt: held.amt } : { on: false, amt: +amt.value });
+  window.hdrSet = (h, quiet) => { if (!h) return; held = { on: !!h.on, amt: h.amt || 100, quiet: !!quiet }; amt.value = held.amt; if (held.on && !quiet && avail()) setMode(true); };
+  window.hdrAvailNow = () => { sw.classList.toggle('show', avail()); if (held && held.on && !held.quiet && !mode && avail()) setMode(true); };
   function setMode(on) {
     if (on && !avail()) on = false;
+    if (!on) held = null;
     mode = on;
     sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.m === 'hdr') === on));
     bar.classList.toggle('on', on);
     if (!on) { hide(); clearTimeout(timer); return; }
     sigNow = signature(); sigDone = ''; cache = null; stat.textContent = 'Calculando HDR…'; regen();
   }
-  sw.querySelectorAll('button').forEach(b => { b.onclick = () => setMode(b.dataset.m === 'hdr'); });
+  sw.querySelectorAll('button').forEach(b => { b.onclick = () => { setMode(b.dataset.m === 'hdr'); try { libSchedule(); } catch (e) {} }; });
   let amtT = 0;
-  amt.addEventListener('input', () => { clearTimeout(amtT); amtT = setTimeout(() => { if (mode && cache) present(); }, 90); });
+  amt.addEventListener('input', () => { clearTimeout(amtT); amtT = setTimeout(() => { if (mode && cache) present(); }, 90); try { libSchedule(); } catch (e) {} });
   stage.addEventListener('scroll', () => update());
   addEventListener('resize', () => { if (mode) update(); });
 
@@ -7794,7 +7801,7 @@ var HDRB = null;
     const hf = window.__lastHeic; window.__lastHeic = null;
     if (hf && !HDRB && window.__nativeHdrMap) {        // HEIC de iPhone en la app nativa: Core Image calcula el realce de Apple y el editor lo usa como mapa
       const tk = imgToken;
-      window.__nativeHdrMap(hf).then(b => { if (b && tk === imgToken && !HDRB) { HDRB = b; sw.classList.toggle('show', avail()); } }).catch(e => console.warn('mapa HDR', e));
+      window.__nativeHdrMap(hf).then(b => { if (b && tk === imgToken && !HDRB) { HDRB = b; window.hdrAvailNow(); } }).catch(e => console.warn('mapa HDR', e));
     }
   };
 
