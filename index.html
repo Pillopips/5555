@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.04-hdr18">
+<meta name="app-version" content="2026.12.04-hdr19">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -7835,7 +7835,15 @@ var HDRB = null;
       const sb = await pS, gb = await toBlobP(bC, 0.92);
       const sdr = tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm = new Uint8Array(await gb.arrayBuffer());
       const out = new Blob([assemble(sdr, gm, gmax())], { type: 'image/jpeg' });
-      if (window.__nativeHdr) { await window.__nativeHdr(sdr, gm, gmax(), out, fileName + '-HDR.jpg'); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería (también desde el botón de la barra: un <a download> dejaría la ventana de la app atrapada en la foto)
+      let note = '';
+      try {      // cuánto realce lleva el mapa que se acaba de generar (para poder comparar con la copia SDR)
+        const bm = await createImageBitmap(gb), tc = document.createElement('canvas'); tc.width = bm.width; tc.height = bm.height;
+        const tx = tc.getContext('2d', { willReadFrequently: true }); tx.drawImage(bm, 0, 0); const dd = tx.getImageData(0, 0, tc.width, tc.height).data;
+        let c1 = 0, c2 = 0, sm = 0; const nn = dd.length / 4, gx = gmax();
+        for (let i = 0; i < dd.length; i += 4) { const st = dd[i] / 255 * gx; sm += st; if (st >= 0.25) c1++; if (st >= 1) c2++; }
+        note = 'Realce HDR: ' + Math.round(100 * c1 / nn) + ' % de la foto sube más de ¼ de paso, ' + Math.round(100 * c2 / nn) + ' % más de 1 paso (media ' + (sm / nn).toFixed(2).replace('.', ',') + ')';
+      } catch (e) {}
+      if (window.__nativeHdr) { await window.__nativeHdr(sdr, gm, gmax(), out, fileName + '-HDR.jpg'); if (note) setTimeout(() => toast(note, { ms: 8000 }), 1800); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería (también desde el botón de la barra: un <a download> dejaría la ventana de la app atrapada en la foto)
       if (asDownload) { const how = downloadBlob(out, fileName + '-HDR.jpg'); toast(how === 'viewer' ? 'Mantén pulsada la foto y elige «Añadir a Fotos»' : 'HDR descargado: ábrelo en Archivos'); }
       else await deliverFile(out, fileName + '-HDR.jpg', 'image/jpeg');
     } catch (e) { console.error(e); applyGeom(); toast('No se pudo exportar en HDR: ' + (e && e.message || e)); }
