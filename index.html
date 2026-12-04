@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.04-hdr19">
+<meta name="app-version" content="2026.12.04-hdr20">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -5272,6 +5272,7 @@ function renderChips(){
     b.lastChild.textContent = name;
     b.onclick = () => {
       if (isDock() && data && active && active.name === name && !focusEls.length) { openFocus(document.querySelector('#strengthBox .sl')); return; }       // en el móvil, tocar el filtro elegido abre su intensidad
+      if (user && data) { applyUserLook(name, data); return; }
       active = data ? { name, data } : null;
       if (user && data && fGrain <= 0 && GRAIN_IDS.some(g => g in data)) { fGrain = 1; GRAIN_IDS.forEach(g => { vals[g] = DEF[g]; }); clearGallery(); }      // el look trae su propio grano: sustituye al que habías elegido a mano
       lookLayers(); refreshers.forEach(f => f()); markChips(); requestDraw();
@@ -5308,6 +5309,21 @@ function lookLayers(){
   if (typeof renderLayers === 'function') renderLayers();
 }
 vsReady.then(() => { try { thumbSig = ''; requestDraw(); ensureThumbs(); } catch (e) {} });
+/* Un look tuyo no es un filtro más: sus ajustes individuales (deslizadores, curvas, grano, luces) se cargan en las herramientas para verlos y retocarlos.
+   Solo el filtro de color (VSCO) y las curvas de un filtro con intensidad propia se quedan como capa de filtro. Sustituye a los ajustes que tuviera la foto. */
+function applyUserLook(name, data){
+  Object.assign(vals, DEF);
+  for (const id in data) if (id in DEF && id.slice(0, 2) !== '__') vals[id] = Math.min(RNG[id][1], Math.max(RNG[id][0], data[id]));
+  const ad = {};
+  for (const k of ['__lut', '__lutAmt', '__layers']) if (k in data) ad[k] = data[k];
+  CURVE_CH.forEach(k => { curves[k] = [[0, 0], [1, 1]]; });
+  if (data.__curves) {
+    if (data.__curAmt === undefined) CURVE_CH.forEach(k => { if (data.__curves[k]) curves[k] = JSON.parse(JSON.stringify(data.__curves[k])); });
+    else { ad.__curves = data.__curves; ad.__curAmt = data.__curAmt; }
+  }
+  active = { name, data: ad }; strength = 1; fGrain = 1; clearGallery();
+  lookLayers(); refreshers.forEach(f => f()); markChips(); if (typeof updateDots === 'function') updateDots(); requestDraw();
+}
 const lookReserved = () => new Set(filterGroups().filter(g => g[0] !== 'mine').flatMap(g => g[2].map(f => f[0])).concat('Ninguno'));
 async function saveLook(){
   if (!hasImage) return;
