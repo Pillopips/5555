@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.04-hdr15">
+<meta name="app-version" content="2026.12.04-hdr16">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6883,7 +6883,7 @@ async function libImportMany(files){
       if (!isImg) continue;
       const fp = libFp(f); if (libMeta.some(m => m.fp === fp)) { dups++; continue; }
       const kind = libKind(f), id = libNewId();
-      const thumb = (kind === 'JPG' || kind === 'PNG') ? await libQuickThumb(f) : null;
+      const thumb = (kind !== 'RAW') ? await libQuickThumb(f) : null;
       const meta = { id, fp, fname: f.name || 'foto', name: (f.name || 'foto').replace(/\.[^.]+$/, ''), type: f.type || '', lm: f.lastModified || 0, added: Date.now(), updated: Date.now(),
         size: f.size, blobSize: f.size, thumb, thumbV: thumb ? 2 : 0, edited: false, kind, stale: !thumb };
       await libTx(['meta', 'files'], 'readwrite', (m, fl) => { m.put(meta); fl.put({ id, blob: f }); });
@@ -7408,13 +7408,17 @@ async function libApplyLook(name){
 
 /* Fotos guardadas antes de tener copia grande: se preparan solas, una a una, cuando la galería está a la vista y no hay ninguna foto abierta en el editor
    (así no se pierde el historial de deshacer de nadie). Se detiene en cuanto el usuario elige, borra, añade o abre algo. */
+let libRsT = 0; const libRenderSoon = () => { clearTimeout(libRsT); libRsT = setTimeout(() => { if (!libEl.hidden && !libSelMode) libRender(); }, 500); };
+setInterval(() => { try { if (!libEl.hidden && !libBusy) libBackfill(); } catch (e) {} }, 6000);      // vigilante: si algo la detuvo, la preparación de vistas previas se reanuda sola
 let libBfRun = null, libBfStop = false, libBfMsg = '', libBfT = 0;
-const libBfSkip = new Set();
+const libBfSkipT = {};
+const libBfSkip = { has: id => !!libBfSkipT[id] && Date.now() - libBfSkipT[id] < 90000, add: id => { libBfSkipT[id] = Date.now(); } };      // un fallo ya no descarta la foto hasta reiniciar: se reintenta a los 90 s
 const libBfTodo = () => libMeta.filter(m => !m.pv && (m.edited || m.stale || !m.thumb) && !libBfSkip.has(m.id));
 function libBackfillSoon(ms){ clearTimeout(libBfT); libBfT = setTimeout(libBackfill, ms || 1500); }
 async function libBfWait(){ if (libBfRun) { libBfStop = true; try { await libBfRun; } catch (e) {} } }
 function libBackfill(){
-  if (libBfRun || !libOK || libBusy || libEl.hidden || libSelMode || libPvOn || (hasImage && libId) || !libBfTodo().length) return;
+  if (libBfRun || !libOK || libEl.hidden || libSelMode || libPvOn || (hasImage && libId) || !libBfTodo().length) return;
+  if (libBusy) { libBackfillSoon(1500); return; }                // antes se rendía y no volvía a intentarlo
   libBfStop = false;
   libBfRun = (async () => {
     const tot = libBfTodo().length; let n = 0, last = null;
@@ -7422,13 +7426,23 @@ function libBackfill(){
       while (!libBfStop) {
         if (libEl.hidden || libSelMode || libPvOn || libBusy || libEl.classList.contains('work') || (hasImage && libId && libId !== last)) break;
         const m = libBfTodo()[0]; if (!m) break;
+        if (!m.thumb && !m.edited && m.kind !== 'RAW') {          // vía rápida: JPG, PNG y HEIC se reducen directamente (sin abrirlos en el editor)
+          try {
+            const rec = await libGet('files', m.id), th = rec && rec.blob ? await libQuickThumb(rec.blob) : null;
+            if (th) {
+              m.thumb = th; m.thumbV = 2; m.stale = false; await libTx(['meta'], 'readwrite', mt => mt.put(m));
+              const cd = libCards.get(m.id), im2 = cd && cd.querySelector('.lc-im img'); if (im2) im2.src = th; else libRenderSoon();
+              n++; await new Promise(r => setTimeout(r, 10)); continue;
+            }
+          } catch (e) { console.error(e); }
+        }
         libBfMsg = 'Preparando vistas previas… ' + (++n) + ' de ' + tot; libInfo.textContent = libBfMsg;
         libBusy = true;
         try { await libOpenQuiet(m.id); last = m.id; libVer++; await libSave(true); }
-        catch (e) { console.error(e); libBfSkip.add(m.id); }
+        catch (e) { console.error(e); libBfSkip.add(m.id); libBackfillSoon(95000); }
         finally { libBusy = false; }
         const nm = libMeta.find(x => x.id === m.id), card = libCards.get(m.id), im = card && card.querySelector('.lc-im img');
-        if (nm && im && nm.thumb) im.src = nm.thumb;
+        if (nm && nm.thumb) { if (im) im.src = nm.thumb; else libRenderSoon(); }      // la tarjeta sin miniatura solo tiene un hueco: hay que redibujarla
         await new Promise(r => setTimeout(r, 40));
       }
     } finally {
