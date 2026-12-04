@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.03-hdr14">
+<meta name="app-version" content="2026.12.04-hdr15">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6803,10 +6803,11 @@ async function libCreate(file){
 }
 
 /* Añadir una foto desde el selector, arrastrando o desde la galería: si ya estaba, se abre la guardada con sus ajustes */
+async function libWaitIdle(ms){ libBfStop = true; const t0 = Date.now(); while (libBusy && Date.now() - t0 < (ms || 40000)) await new Promise(r => setTimeout(r, 120)); return !libBusy; }
 async function loadFile(file){
   if (!file) return;
   if (!libOK) return loadFileCore(file);
-  if (libBusy) return;
+  if (libBusy && !(await libWaitIdle())) { libMsg('La galería sigue ocupada: vuelve a elegir la foto en unos segundos'); return; }
   const dup = libMeta.find(m => m.fp === libFp(file));
   if (dup) { libMsg('Esa foto ya estaba en la galería: se abre con sus ajustes'); window.__diagOrigin = 'selector → YA ESTABA en la galería: se abrió la copia guardada (no el archivo recién elegido)'; return libOpen(dup.id); }
   libBusy = true;
@@ -6871,7 +6872,8 @@ async function libOpen(id, card){
 
 /* Varias fotos de golpe: se guardan sin abrirlas */
 async function libImportMany(files){
-  if (!libOK || libBusy) return;
+  if (!libOK) return;
+  if (libBusy && !(await libWaitIdle())) { libMsg('La galería sigue ocupada: vuelve a elegir las fotos en unos segundos'); return; }
   libBusy = true; let added = 0, dups = 0;
   try {
     await libFlush(true);
