@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.05-hdr24">
+<meta name="app-version" content="2026.12.05-hdr22">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -5500,7 +5500,11 @@ function cropRectCss(){
 }
 function cropHit(ev){
   const br = cv.getBoundingClientRect(), x = ev.clientX - br.left, y = ev.clientY - br.top, r = cropRectCss();
-  const tol = Math.min(ev.pointerType === 'touch' ? 28 : 13, Math.min(r.x1 - r.x0, r.y1 - r.y0) / 3);
+  const touch = ev.pointerType === 'touch', tol = Math.min(touch ? 40 : 13, Math.min(r.x1 - r.x0, r.y1 - r.y0) / 3);
+  if (touch && (x < r.x0 - tol || x > r.x1 + tol || y < r.y0 - tol || y > r.y1 + tol)) {      // con el dedo se puede agarrar desde fuera del marco: tira del lado o la esquina más cercanos
+    const v = y < r.y0 ? 'n' : y > r.y1 ? 's' : '', h = x < r.x0 ? 'w' : x > r.x1 ? 'e' : '';
+    return (x < 0 || y < 0 || x > br.width || y > br.height) ? null : v + h;
+  }
   if (x < r.x0 - tol || x > r.x1 + tol || y < r.y0 - tol || y > r.y1 + tol) return null;
   const v = Math.abs(y - r.y0) <= tol ? 'n' : Math.abs(y - r.y1) <= tol ? 's' : '', h = Math.abs(x - r.x0) <= tol ? 'w' : Math.abs(x - r.x1) <= tol ? 'e' : '';
   if (v || h) return v + h;
