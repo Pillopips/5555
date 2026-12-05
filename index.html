@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.05-hdr21">
+<meta name="app-version" content="2026.12.05-hdr22">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -73,7 +73,9 @@
   #hdrBar b{font-weight:800;letter-spacing:.04em}
   #hdrBar input{width:96px;accent-color:#fff}
   #hdrBar button{border:0;border-radius:8px;background:#ececf0;color:#1a1a1d;font:700 11.5px/1 inherit;padding:7px 10px;cursor:pointer}
-  #hdrBar label,#hdrDl{display:none!important}\n  #hdrStat{color:#b9b9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #hdrBar label,#hdrDl{display:none!important}
+  #ptitle.crop-ok{cursor:pointer;pointer-events:auto;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  #hdrStat{color:#b9b9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #doc{display:flex;flex-direction:column;min-width:0;margin-left:6px;line-height:1.25}
   #fname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
   #info{color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44vw}
@@ -4785,6 +4787,7 @@ function addGroup(panel, title, open, items){
 const plainSliders = (panel, ids) => { const w = document.createElement('div'); w.style.paddingTop = '4px'; ids.forEach(id => { const p = byId[id]; makeSlider(w, p[1], p[2], p[3], p[4], p[5], () => getE(id), v => { setE(id, v); if (GRAIN_IDS.includes(id)) clearGallery(); }, { fmt: FMT[id], id }); }); panel.appendChild(w); return w; };
 
 /* Herramientas (columna izquierda) */
+let lastTab = 'adjust';
 const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
 const TAB_ACT = {};                       // acción de cabecera de cada herramienta: { icon, label, fn }
 let curTab = 'filters';
@@ -4796,6 +4799,9 @@ function setTab(t){
   document.querySelectorAll('#rail .rt').forEach(x => { const on = x.dataset.tab === t; x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); });
   document.querySelectorAll('#pbody > section').forEach(s => s.classList.toggle('on', s.id === 'tab-' + t));
   document.getElementById('ptitle').textContent = TAB_META[t];
+  { const pt = document.getElementById('ptitle'); pt.classList.toggle('crop-ok', t === 'crop');
+    if (t === 'crop') { pt.setAttribute('role', 'button'); pt.setAttribute('tabindex', '0'); pt.textContent = '✓ Recortar'; } else { pt.removeAttribute('role'); pt.removeAttribute('tabindex'); }
+    if (t !== 'crop') lastTab = t; }
   const a = TAB_ACT[t];
   pAct.style.display = a ? '' : 'none';
   if (a) { pAct.querySelector('use').setAttribute('href', '#' + a.icon); pAct.querySelector('span').textContent = a.label; }
@@ -4810,6 +4816,12 @@ function setTab(t){
 }
 document.querySelectorAll('#rail .rt').forEach(b => b.onclick = () => railTap(b.dataset.tab));
 pAct.onclick = () => { const a = TAB_ACT[curTab]; if (a) a.fn(); };
+function confirmCrop(){                       // el recorte ya está aplicado al mover el marco: aquí se sale a ver la foto recortada a pantalla completa
+  setTab(lastTab || 'adjust'); if (isDock()) { dockUser = true; setSheet(0); }
+}
+{ const pt = document.getElementById('ptitle');
+  pt.addEventListener('click', () => { if (curTab === 'crop') confirmCrop(); });
+  pt.addEventListener('keydown', e => { if (curTab === 'crop' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); confirmCrop(); } }); }
 
 /* Ajustes */
 const ADJ_GROUPS = [
@@ -6305,6 +6317,7 @@ function crowItems(t){
   if (t === 'adjust') return ADJ_CHIPS.map(k => [k, adjSel === k, () => stripGo('adjust', k), k]);
   if (t === 'grain') return GRAIN_CHIPS.map(([k, l]) => [l, grainSel === k, () => stripGo('grain', k), k]);
   if (t === 'dream') return DREAM_CHIPS.map(([k, l]) => [l, dzSel === k, () => stripGo('dream', k), k]);
+  if (t === 'crop') return [['✓ Recortar', true, () => confirmCrop(), 'crop']];      // en el móvil este es EL botón: confirma y deja la foto recortada a pantalla completa
   return [[TAB_META[t] || '', true, null, t]];
 }
 function crowRender(){
