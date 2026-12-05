@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.05-hdr23">
+<meta name="app-version" content="2026.12.05-hdr24">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2456,7 +2456,7 @@ const setE = (id, v) => { vals[id] = uiEff(id) ? v - layerDelta(id) : v; };
 
 /* Recorte / geometría */
 const geo = { angle: 0, aspect: 'orig', land: true, q: 0, flip: false, rect: null };   // rect: marco manual {w,h,ox,oy} (null = automático, centrado y lo más grande posible)
-let editCrop = false, viewG = null;   // editCrop: la herramienta Recortar muestra la foto entera con el marco encima
+let editCrop = false, viewG = null, cropSettled = false;      // cropSettled: marco soltado -> se ve el recorte a pantalla completa y el marco sigue en los bordes   // editCrop: la herramienta Recortar muestra la foto entera con el marco encima
 const ASPECTS = [['orig','Original'],['free','Libre'],['1:1','1:1'],['4:5','4:5'],['3:2','3:2'],['4:3','4:3'],['16:9','16:9']];
 
 /* ====================== WEBGL ====================== */
@@ -3416,7 +3416,7 @@ function clampView(){
   if (view.fit) { view.cx = 0; view.cy = 0; }
 }
 function viewChanged(){ clampView(); requestDraw(); drawGuides(); updateZoomUI(); }
-function setEditCrop(on){ if (on === editCrop) return; editCrop = on; if (hasImage) { view.fit = true; applyGeom(); } }
+function setEditCrop(on){ cropSettled = false; if (on === editCrop) return; editCrop = on; if (hasImage) { view.fit = true; applyGeom(); } }
 /* Zoom manteniendo fijo el punto de la imagen que está bajo (fx, fy), en píxeles físicos del lienzo con y hacia arriba */
 function zoomAt(fx, fy, zs2){
   if (!hasImage) return;
@@ -3443,7 +3443,7 @@ function updateZoomUI(){
    canalización. El grano es proporcional al tamaño de la imagen, por lo que se ve igual en ambos casos. */
 function applyGeom(){
   if (!hasImage) return;
-  curGeom = geom(); viewG = editCrop ? editGeom() : curGeom;
+  curGeom = geom(); viewG = (editCrop && !cropSettled) ? editGeom() : curGeom;
   sizeCanvas();
   if (view.fit) view.zs = fitZoom();
   clampView();
@@ -4056,7 +4056,7 @@ function draw(full){
   queued = false;
   if (!hasImage || !curGeom || !viewG) return;
   const e = eff();
-  const G = (full === true || !editCrop) ? curGeom : viewG;   // en la herramienta Recortar se pinta la foto entera
+  const G = (full === true || !editCrop || cropSettled) ? curGeom : viewG;   // en la herramienta Recortar se pinta la foto entera
   const zNow = full === true ? 1 : view.zs;
   let dzReady = true;
   { const needDz = e.dzBlur > 0 || e.dzBleed > 0 || e.dzGlow > 0 || e.dzHal > 0 || e.dzGrain > 0 || e.dzAberr > 0;
@@ -4816,6 +4816,7 @@ function setTab(t){
 }
 document.querySelectorAll('#rail .rt').forEach(b => b.onclick = () => railTap(b.dataset.tab));
 pAct.onclick = () => { const a = TAB_ACT[curTab]; if (a) a.fn(); };
+function settleCrop(){ if (!editCrop || cropSettled) return; cropSettled = true; view.fit = true; applyGeom(); if (isDock()) { dockUser = true; setSheet(0); } }
 function confirmCrop(){                       // el recorte ya está aplicado al mover el marco: aquí se sale a ver la foto recortada a pantalla completa
   setTab(lastTab || 'adjust'); if (isDock()) { dockUser = true; setSheet(0); }
 }
@@ -5452,11 +5453,11 @@ function cropChanged(){          // el marco cambió: no hace falta repintar la 
   curGeom = geom();
   document.getElementById('info').textContent = `${curGeom.w} × ${curGeom.h} px` + scaledNote;
   document.getElementById('expInfo').textContent = `Se exporta a ${curGeom.w} × ${curGeom.h} px.`;
-  if (editCrop) viewG.rect = curGeom.rect;
+  if (editCrop && !cropSettled) viewG.rect = curGeom.rect;
   refreshAspect(); drawGuides(); updateDots(); if (histReady) histSchedule();
 }
 function setAspect(v){
-  geo.aspect = v;
+  cropSettled = false; geo.aspect = v;
   if (v === 'orig') geo.rect = null;
   else if (v !== 'free' && geo.rect) {
     const B = geoBasis(), ar = curAR(B), r = geo.rect, S = maxFit(B, ar, 0, 0);
@@ -5465,13 +5466,14 @@ function setAspect(v){
   applyGeom(); refreshAspect();
 }
 function swapOrient(){
+  cropSettled = false;
   const B = geoBasis(), r = resolveRect(B);
   geo.land = !geo.land;
   if (geo.aspect === 'orig' || geo.aspect === 'free') { geo.aspect = 'free'; geo.rect = clampRect(B, { w: r.h, h: r.w, ox: r.ox, oy: r.oy }); applyGeom(); refreshAspect(); }
   else setAspect(geo.aspect);
 }
-makeSlider(document.getElementById('angleBox'), 'Enderezar', -45, 45, 0.1, 0, () => geo.angle, v => { geo.angle = v; if (geo.rect) geo.rect = clampRect(geoBasis(), geo.rect); applyGeom(); }, { fmt: v => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(v).toFixed(1) + '°' });
-function rotateGeo(dir){         // el marco acompaña al contenido: z' = R(-espejo · dir · 90°) z
+makeSlider(document.getElementById('angleBox'), 'Enderezar', -45, 45, 0.1, 0, () => geo.angle, v => { cropSettled = false; geo.angle = v; if (geo.rect) geo.rect = clampRect(geoBasis(), geo.rect); applyGeom(); }, { fmt: v => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(v).toFixed(1) + '°' });
+function rotateGeo(dir){ cropSettled = false;         // el marco acompaña al contenido: z' = R(-espejo · dir · 90°) z
   if (geo.rect) {
     const B = geoBasis(), ang = -B.f * dir * Math.PI / 2, c = Math.round(Math.cos(ang)), sn = Math.round(Math.sin(ang)), r = geo.rect;
     geo.rect = { w: r.h, h: r.w, ox: c * r.ox - sn * r.oy, oy: sn * r.ox + c * r.oy };
@@ -5480,8 +5482,8 @@ function rotateGeo(dir){         // el marco acompaña al contenido: z' = R(-esp
 }
 document.getElementById('btnRotL').onclick = () => rotateGeo(-1);
 document.getElementById('btnRotR').onclick = () => rotateGeo(1);
-document.getElementById('btnFlip').onclick = () => { if (geo.rect) geo.rect = { ...geo.rect, ox: -geo.rect.ox }; geo.flip = !geo.flip; applyGeom(); refreshAspect(); };
-function resetGeo(){ Object.assign(geo, { angle: 0, aspect: 'orig', land: texW >= texH, q: 0, flip: false, rect: null }); refreshers.forEach(f => f()); applyGeom(); }
+document.getElementById('btnFlip').onclick = () => { cropSettled = false; if (geo.rect) geo.rect = { ...geo.rect, ox: -geo.rect.ox }; geo.flip = !geo.flip; applyGeom(); refreshAspect(); };
+function resetGeo(){ cropSettled = false; Object.assign(geo, { angle: 0, aspect: 'orig', land: texW >= texH, q: 0, flip: false, rect: null }); refreshers.forEach(f => f()); applyGeom(); }
 TAB_ACT.crop = { icon: 'i-reset', label: 'Restablecer', fn: resetGeo };
 refreshAspect();
 
@@ -5492,6 +5494,7 @@ function stageToD(clientX, clientY){            // pantalla -> ejes de salida de
 }
 function dToCss(x, y){ const dpr = dprNow(); return [cv.clientWidth / 2 + (x - view.cx) * view.zs / dpr, cv.clientHeight / 2 - (y - view.cy) * view.zs / dpr]; }
 function cropRectCss(){
+  if (cropSettled) { const k = view.zs / dprNow(), [x, y] = dToCss(0, 0); return { x0: x - viewG.w * k / 2, x1: x + viewG.w * k / 2, y0: y - viewG.h * k / 2, y1: y + viewG.h * k / 2 }; }
   const R = viewG.rect, k = view.zs / dprNow(), [x, y] = dToCss(R.ox, R.oy);
   return { x0: x - R.w * k / 2, x1: x + R.w * k / 2, y0: y - R.h * k / 2, y1: y + R.h * k / 2 };
 }
@@ -5536,20 +5539,22 @@ cv.addEventListener('pointerdown', ev => {
   if (!editCrop || !hasImage || ev.button !== 0) return;
   const kind = cropHit(ev); if (!kind) return;
   ev.stopImmediatePropagation(); ev.preventDefault(); cv.setPointerCapture(ev.pointerId);
+  const wasSettled = cropSettled; if (wasSettled) { cropSettled = false; view.fit = true; applyGeom(); }
   const B = geoBasis(), r0 = { ...viewG.rect };
   geo.rect = r0;
-  cropDrag = { kind, p0: stageToD(ev.clientX, ev.clientY), r0, B, ar: curAR(B) };
+  cropDrag = { kind, p0: stageToD(ev.clientX, ev.clientY), r0, B, ar: curAR(B), wasSettled, off: (() => { const q = stageToD(ev.clientX, ev.clientY); return [kind.includes('w') ? r0.ox - r0.w / 2 - q[0] : kind.includes('e') ? r0.ox + r0.w / 2 - q[0] : 0, kind.includes('s') ? r0.oy - r0.h / 2 - q[1] : kind.includes('n') ? r0.oy + r0.h / 2 - q[1] : 0]; })() };
 });
 cv.addEventListener('pointermove', ev => {
   if (!editCrop || !hasImage) return;
   if (!cropDrag) { const k = ev.pointerType === 'touch' ? null : cropHit(ev); cv.style.cursor = k ? CROP_CURSOR[k] : ''; return; }
-  const p = stageToD(ev.clientX, ev.clientY), { kind, p0, r0, B, ar } = cropDrag;
+  const p = stageToD(ev.clientX, ev.clientY), { kind, p0, r0, B, ar, wasSettled, off } = cropDrag;
+  if (wasSettled && kind !== 'move') { p[0] += off[0]; p[1] += off[1]; }      // el dedo no está sobre el tirador del marco ya desplegado: se conserva la distancia
   if (Math.hypot(p[0] - p0[0], p[1] - p0[1]) > 3) cropDrag.moved = true;
   geo.rect = kind === 'move' ? clampRect(B, { w: r0.w, h: r0.h, ox: r0.ox + p[0] - p0[0], oy: r0.oy + p[1] - p0[1] }) : resizeRect(B, kind, p[0], p[1], r0, ar);
   cropChanged();
 });
-const cropEnd = ev => { if (cropDrag) { const moved = cropDrag.moved; cropDrag = null; cv.style.cursor = '';
-  if (moved && ev && ev.type === 'pointerup') setTimeout(() => { if (editCrop && !cropDrag) confirmCrop(); }, 120); } };      // como VSCO: al soltar el marco el recorte se aplica solo y se ve a pantalla completa
+const cropEnd = ev => { if (cropDrag) { const moved = cropDrag.moved || cropDrag.wasSettled; cropDrag = null; cv.style.cursor = '';
+  if (moved && ev && ev.type === 'pointerup') setTimeout(() => { if (editCrop && !cropDrag) settleCrop(); }, 120); } };      // como VSCO: al soltar el marco el recorte se aplica solo y se ve a pantalla completa
 cv.addEventListener('pointerup', cropEnd); cv.addEventListener('pointercancel', cropEnd);
 
 /* Guías de recorte: superposición SVG sobre el lienzo (solo en la pestaña Recortar; no afecta a la exportación) */
@@ -6344,6 +6349,7 @@ function dockTab(t){                     // se llama desde setTab: ajusta la alt
   closeFocus(); applyChipState(); crowRender(); spyLock = false; requestAnimationFrame(spyUpdate);
 }
 function railTap(t){                     // en móvil, tocar la pestaña activa muestra u oculta la barra; otra pestaña la abre
+  if (t === 'crop' && curTab === 'crop' && cropSettled) { cropSettled = false; view.fit = true; applyGeom(); if (isDock()) { dockUser = true; setSheet(1); } return; }      // volver a tocar Recortar: la foto entera con el marco
   if (isDock()) {
     dockUser = true;
     const same = t === curTab || (t === 'adjust' && curTab === 'curves');
