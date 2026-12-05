@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.05-hdr22">
+<meta name="app-version" content="2026.12.05-hdr23">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -5544,10 +5544,12 @@ cv.addEventListener('pointermove', ev => {
   if (!editCrop || !hasImage) return;
   if (!cropDrag) { const k = ev.pointerType === 'touch' ? null : cropHit(ev); cv.style.cursor = k ? CROP_CURSOR[k] : ''; return; }
   const p = stageToD(ev.clientX, ev.clientY), { kind, p0, r0, B, ar } = cropDrag;
+  if (Math.hypot(p[0] - p0[0], p[1] - p0[1]) > 3) cropDrag.moved = true;
   geo.rect = kind === 'move' ? clampRect(B, { w: r0.w, h: r0.h, ox: r0.ox + p[0] - p0[0], oy: r0.oy + p[1] - p0[1] }) : resizeRect(B, kind, p[0], p[1], r0, ar);
   cropChanged();
 });
-const cropEnd = () => { if (cropDrag) { cropDrag = null; cv.style.cursor = ''; } };
+const cropEnd = ev => { if (cropDrag) { const moved = cropDrag.moved; cropDrag = null; cv.style.cursor = '';
+  if (moved && ev && ev.type === 'pointerup') setTimeout(() => { if (editCrop && !cropDrag) confirmCrop(); }, 120); } };      // como VSCO: al soltar el marco el recorte se aplica solo y se ve a pantalla completa
 cv.addEventListener('pointerup', cropEnd); cv.addEventListener('pointercancel', cropEnd);
 
 /* Guías de recorte: superposición SVG sobre el lienzo (solo en la pestaña Recortar; no afecta a la exportación) */
