@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.06-hdr26">
+<meta name="app-version" content="2026.12.06-hdr27">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2604,6 +2604,30 @@ float gtNode(int i){
          :          vec4(0.146);
   return r == 0 ? v.x : r == 1 ? v.y : r == 2 ? v.z : v.w;
 }
+// Textura de grano periódica (GRAIN_T px) -> sin repetición exacta: cada celda usa un desplazamiento y un espejo propios (aleatorios, fijos).
+// En una banda estrecha alrededor de cada juntura se mezclan las celdas vecinas conservando la varianza (w / sqrt(sum w^2)), así no queda línea.
+vec4 grainCell(sampler2D t, vec2 uv, vec2 cell, float lod, vec2 enc){
+  vec2 f = uv - cell;
+  vec4 h = fract(sin(vec4(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)), dot(cell, vec2(83.7, 229.1)))) * 43758.5453);
+  f = mix(f, 1.0 - f, step(0.5, h.xy)) + h.zw;
+  return textureLod(t, f, lod) * enc.x + enc.y;
+}
+vec4 grainFetch(sampler2D t, vec2 uv, float lod, vec2 enc){
+  vec2 cell = floor(uv), f = uv - cell;
+  const float B = 0.07;
+  vec2 nb = vec2(0.0), w1 = vec2(0.0);
+  if (f.x < B) { nb.x = -1.0; w1.x = 0.5 * (1.0 - f.x / B); } else if (f.x > 1.0 - B) { nb.x = 1.0; w1.x = 0.5 * (1.0 - (1.0 - f.x) / B); }
+  if (f.y < B) { nb.y = -1.0; w1.y = 0.5 * (1.0 - f.y / B); } else if (f.y > 1.0 - B) { nb.y = 1.0; w1.y = 0.5 * (1.0 - (1.0 - f.y) / B); }
+  w1 = w1 * w1 * (3.0 - 2.0 * w1) * 1.0;      // suavizado
+  if (w1.x + w1.y == 0.0) return grainCell(t, uv, cell, lod, enc);
+  vec2 w0 = 1.0 - w1;
+  float wa = w0.x * w0.y, wb = w1.x * w0.y, wc = w0.x * w1.y, wd = w1.x * w1.y;
+  vec4 r = wa * grainCell(t, uv, cell, lod, enc);
+  if (wb > 0.0) r += wb * grainCell(t, uv, cell + vec2(nb.x, 0.0), lod, enc);
+  if (wc > 0.0) r += wc * grainCell(t, uv, cell + vec2(0.0, nb.y), lod, enc);
+  if (wd > 0.0) r += wd * grainCell(t, uv, cell + nb, lod, enc);
+  return r * inversesqrt(wa * wa + wb * wb + wc * wc + wd * wd);
+}
 float grainCurve(float l){
   float x = clamp(l, 0.0, 1.0) * 32.0;
   int i = int(min(floor(x), 31.0));
@@ -3245,7 +3269,7 @@ ${hslCalls}
   if (u_grain > 0.0){
     vec3 cc = clamp(c, 0.0, 1.0);
     float lum = dot(cc, LUMA);
-    vec4 gt = textureLod(uGrain, (d + 0.5 * uOut) / uGrainTile, uGrainLod) * uGrainEnc.x + uGrainEnc.y;
+    vec4 gt = grainFetch(uGrain, (d + 0.5 * uOut) / uGrainTile, uGrainLod, uGrainEnc.xy);
     vec3 g3 = vec3(gt.r);
     if (u_grainColor > 0.0) g3 = sqrt(1.0 - u_grainColor) * vec3(gt.r) + sqrt(u_grainColor) * gt.gba;
     vec3 curve = mix(vec3(grainCurve(lum)), vec3(grainCurve(cc.r), grainCurve(cc.g), grainCurve(cc.b)), GRAIN_PERCH);
@@ -3259,7 +3283,7 @@ ${hslCalls}
   if (u_dzGrain > 0.0){
     vec3 cc = clamp(c, 0.0, 1.0);
     float lum = dot(cc, LUMA);
-    vec4 gt = textureLod(uDzGrain, (d + 0.5 * uOut) / uDzG.x, uDzG.y);
+    vec4 gt = grainFetch(uDzGrain, (d + 0.5 * uOut) / uDzG.x, uDzG.y, vec2(1.0, 0.0));
     float gmode = u_dzGrainMode < 0.5 ? 2.0 : floor(u_dzGrainMode + 0.5);
     float colAmt = gmode > 3.5 ? 0.25 : 0.017;
     float amul = gmode < 1.5 ? 0.8 : (gmode > 2.5 && gmode < 3.5 ? 1.6 : 1.0);
