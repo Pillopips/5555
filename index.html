@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.06-hdr27">
+<meta name="app-version" content="2026.12.08-hdr28">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -315,18 +315,18 @@
     #tab-adjust>details.grp[data-g="HSL"]{margin-left:0}
     #tab-adjust::after{content:"";flex:none;width:calc(100% - 130px)}
     #tab-adjust details.grp[data-g="HSL"] .sl:not(.hsltile):not(.mf),#tab-adjust details.grp[data-g="Tono dividido"] .sl:not(.sptile):not(.mf),#tab-adjust .bands:not(.mf),#pbody #tab-adjust .pills.spzones:not(.mf){display:none}
-    #tab-fx details.grp>summary,#tab-dream details.grp>summary{display:flex;flex-direction:column;align-items:center;gap:6px;width:var(--tilew);height:auto;margin:0;padding:0;border:0;background:none;font-size:10.5px;font-weight:500;letter-spacing:0;text-transform:none;line-height:1.15;color:var(--mut);text-align:center;cursor:pointer;pointer-events:auto}
-    #tab-fx details.grp>summary::after,#tab-dream details.grp>summary::after,#tab-fx details.grp>summary .mdot,#tab-dream details.grp>summary .mdot{display:none}
-    #tab-fx details.grp.mod>summary,#tab-dream details.grp.mod>summary{color:var(--txt)}
-    #tab-fx details.grp>.grp-body,#tab-dream details.grp>.grp-body{display:none}
+    #tab-fx details.grp>summary,#tab-frame details.grp>summary,#tab-dream details.grp>summary{display:flex;flex-direction:column;align-items:center;gap:6px;width:var(--tilew);height:auto;margin:0;padding:0;border:0;background:none;font-size:10.5px;font-weight:500;letter-spacing:0;text-transform:none;line-height:1.15;color:var(--mut);text-align:center;cursor:pointer;pointer-events:auto}
+    #tab-fx details.grp>summary::after,#tab-frame details.grp>summary::after,#tab-dream details.grp>summary::after,#tab-fx details.grp>summary .mdot,#tab-frame details.grp>summary .mdot,#tab-dream details.grp>summary .mdot{display:none}
+    #tab-fx details.grp.mod>summary,#tab-frame details.grp.mod>summary,#tab-dream details.grp.mod>summary{color:var(--txt)}
+    #tab-fx details.grp>.grp-body,#tab-frame details.grp>.grp-body,#tab-dream details.grp>.grp-body{display:none}
     /* contenedores que se «aplanan» para que cada control sea una pieza de la fila */
     #pbody .fgbox,#pbody .field,#pbody .pillwrap,#pbody .pills:not(#pills),#pbody .row,#pbody #brushSl,#pbody .tools3,#pbody #angleBox,#pbody #strengthBox,#pbody #dzStrength,#pbody .lyr,#pbody .lyr-body,#pbody .lyr-tools,#pbody .lyr-row,#pbody #lyList,#pbody .lyr-add,#pbody .lyr-body>div:not([class]),#pbody section>div:not([class]):not([id]),#pbody .gal{display:contents}
     #pbody .note,#pbody .hint,#pbody .fl,#pbody .fgbox .pill,#pbody #curveInfo{display:none}
 
     /* herramienta = icono en un círculo + nombre; si está editada, el círculo se enciende y aparece su valor */
-    #pbody .tic,#tab-fx details.grp>summary .tic,#tab-dream details.grp>summary .tic{display:block;flex:none;box-sizing:content-box;width:22px;height:22px;padding:12px;border-radius:50%;background:var(--raise);color:var(--soft);stroke-width:1.5;transition:background .12s,color .12s}
-    #pbody .sl.mod .tic,#tab-fx details.grp.mod>summary .tic,#tab-dream details.grp.mod>summary .tic{background:var(--raise3);color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.6)}
-    #pbody .sl:active .tic,#tab-fx details.grp>summary:active .tic,#tab-dream details.grp>summary:active .tic{background:var(--raise2)}
+    #pbody .tic,#tab-fx details.grp>summary .tic,#tab-frame details.grp>summary .tic,#tab-dream details.grp>summary .tic{display:block;flex:none;box-sizing:content-box;width:22px;height:22px;padding:12px;border-radius:50%;background:var(--raise);color:var(--soft);stroke-width:1.5;transition:background .12s,color .12s}
+    #pbody .sl.mod .tic,#tab-fx details.grp.mod>summary .tic,#tab-frame details.grp.mod>summary .tic,#tab-dream details.grp.mod>summary .tic{background:var(--raise3);color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.6)}
+    #pbody .sl:active .tic,#tab-fx details.grp>summary:active .tic,#tab-frame details.grp>summary:active .tic,#tab-dream details.grp>summary:active .tic{background:var(--raise2)}
     #pbody .sl{flex:none;position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;width:var(--tilew);height:auto;margin:0;padding:0;background:none;cursor:pointer}
     #pbody .sl .sl-h{display:contents}
     #pbody .sl label{max-width:100%;font-size:10.5px;line-height:1.15;color:var(--mut);text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}
@@ -396,7 +396,7 @@
     #app.mf #pbody>#tab-filters.on,#app.mf #pbody>#tab-dream.on{align-items:stretch;padding:6px 26px 0}
     #app.mf #pbody details.grp:not(:has(.mf)){display:none}
     #app.mf #pbody details.grp:has(.mf){display:block}
-    #app.mf #tab-fx details.grp:has(.mf)>.grp-body,#app.mf #tab-dream details.grp:has(.mf)>.grp-body{display:flex}
+    #app.mf #tab-fx details.grp:has(.mf)>.grp-body,#app.mf #tab-frame details.grp:has(.mf)>.grp-body,#app.mf #tab-dream details.grp:has(.mf)>.grp-body{display:flex}
     #app.mf #pbody .grp-body:has(.mf){flex-direction:column;align-items:stretch;gap:0}
     #app.mf #pbody :is(.sl,.seg,.pill,.pills,.btn,.tool,.sel,.seedrow,.card,.lyr-h,.bands,summary,.tile,.gh,.lyr-tools button):not(.mf){display:none}
     #app.mf #tab-filters .fhead,#app.mf #tab-dream .fhead{display:contents}
@@ -491,7 +491,7 @@
     #side{padding:0 0 env(safe-area-inset-bottom)}
     #crAct{margin-right:10px}
     .chip{height:28px}
-    #pbody .tic,#tab-fx details.grp>summary .tic,#tab-dream details.grp>summary .tic{padding:9px}
+    #pbody .tic,#tab-fx details.grp>summary .tic,#tab-frame details.grp>summary .tic,#tab-dream details.grp>summary .tic{padding:9px}
     #tab-filters .tile,#tab-dream .tile{width:56px}
     #tab-filters .gh,#tab-dream .gh{height:66px}
     #app #pbody>#tab-filters.on,#app #pbody>#tab-dream.on{padding-top:4px}
@@ -717,6 +717,7 @@
   <symbol id="t-blur" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.500" stroke-dasharray="2 2.600"/><circle cx="12" cy="12" r="9.500" stroke-dasharray="1 3.400" opacity=".7"/></symbol>
   <symbol id="t-zone" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="3" stroke-dasharray="2.200 2.600"/><rect x="8.500" y="9" width="7" height="6" rx="1.500"/></symbol>
   <symbol id="t-bleed" viewBox="0 0 24 24"><circle cx="9.500" cy="10" r="5.500"/><circle cx="14.500" cy="14" r="5.500"/></symbol>
+  <symbol id="i-frame" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><rect x="7.5" y="7" width="9" height="8.5" rx=".6"/></symbol>
   <symbol id="i-fx" viewBox="0 0 24 24"><path d="M10 4l1.6 4.4L16 10l-4.4 1.6L10 16l-1.6-4.4L4 10l4.4-1.6z"/><path d="M18 14l.8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8z"/></symbol>
   <symbol id="i-crop" viewBox="0 0 24 24"><path d="M7 3v13a2 2 0 0 0 2 2h12"/><path d="M17 21V8a2 2 0 0 0-2-2H3"/></symbol>
   <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14.6 5.4l4 4-7.7 7.7-4-4z"/><path d="M17.6 3.4a1.9 1.9 0 0 1 3 2.4l-1.5 1.5-2.9-2.9z"/><path d="M6.9 13.1c-2.3 0-3.4 1.6-3.4 3.4 0 1.4-.6 2.3-1.5 3 3.5 1.2 7.4.3 8.8-2.7"/></symbol>
@@ -816,6 +817,7 @@
     <button class="rt" data-tab="grain" title="Grano"><svg class="ic"><use href="#i-grain"/></svg><span>Grano</span><i class="dot"></i></button>
     <button class="rt" data-tab="fx" title="Efectos"><svg class="ic"><use href="#i-fx"/></svg><span>Efectos</span><i class="dot"></i></button>
     <button class="rt" data-tab="dream" title="Dream: looks suaves con desenfoque, resplandor, halación y grano propios"><svg class="ic"><use href="#i-dream"/></svg><span>Dream</span><i class="dot"></i></button>
+    <button class="rt" data-tab="frame" title="Marco: borde alrededor de la foto, liso o con estilo"><svg class="ic"><use href="#i-frame"/></svg><span>Marco</span><i class="dot"></i></button>
     <button class="rt" data-tab="layers" title="Capas: fotos, fugas de luz y polvo con opacidad y modos de mezcla"><svg class="ic"><use href="#i-layers"/></svg><span>Capas</span><i class="dot"></i></button>
     <button class="rt" data-tab="brush" title="Pincel: aclarar y oscurecer zonas"><svg class="ic"><use href="#i-brush"/></svg><span>Pincel</span><i class="dot"></i></button>
     <button class="rt" data-tab="crop" title="Recortar y enderezar"><svg class="ic"><use href="#i-crop"/></svg><span>Recortar</span><i class="dot"></i></button>
@@ -857,6 +859,7 @@
       <section id="tab-grain"></section>
       <section id="tab-fx"></section>
       <section id="tab-dream"></section>
+      <section id="tab-frame"></section>
       <section id="tab-layers"></section>
       <section id="tab-brush"></section>
       <section id="tab-crop"></section>
@@ -2280,6 +2283,17 @@ const GROUPS = [
     ['midHue','Medios · tono',0,360,1,30],
     ['midSat','Medios · intens.',0,1,0.01,0],
   ]],
+  ['Marco', false, [
+    ['frStyle','Estilo de marco',0,10,1,0],
+    ['frThick','Grosor',0,1,0.01,0.3],
+    ['frHue','Tono del marco',0,360,1,40],
+    ['frSat','Intensidad del color',0,1,0.01,0],
+    ['frLum','Brillo del marco',0,1,0.01,0],
+    ['frRound','Esquinas',0,1,0.01,0],
+    ['frShadow','Sombra',0,1,0.01,0],
+    ['frRough','Borde irregular',0,1,0.01,0.35],
+    ['frSeed','Semilla del marco',0,9999,1,0],
+  ]],
 ];
 const BANDS = [
   ['Rojo','#e5484d'],['Naranja','#f5873b'],['Amarillo','#f2c94c'],['Verde','#4cc26b'],
@@ -2431,7 +2445,7 @@ function updateCurveTex() {
 /* Valores efectivos = ajustes manuales + capa del filtro * intensidad.
    Los deslizadores muestran SIEMPRE el valor efectivo (lo que se aplica de verdad): al elegir un filtro se mueven a sus valores y
    se pueden retocar; lo que cambias se guarda como diferencia respecto a la capa del filtro (ver setE). */
-const HUE_LAYER = new Set(['leakHue', 'leakAngle', 'leakType', 'leakSeed', 'dustSeed', 'shHue', 'hiHue', 'midHue', 'dzMode', 'dzAngle', 'dzFocusPos', 'dzTintHue', 'dzGlowMode', 'dzGlowHue', 'dzHalHue', 'dzGrainMode']);   // valores que no se suman: gana el manual si lo tocaste
+const HUE_LAYER = new Set(['leakHue', 'leakAngle', 'leakType', 'leakSeed', 'dustSeed', 'shHue', 'hiHue', 'midHue', 'dzMode', 'dzAngle', 'dzFocusPos', 'dzTintHue', 'dzGlowMode', 'dzGlowHue', 'dzHalHue', 'dzGrainMode', 'frStyle', 'frThick', 'frHue', 'frSat', 'frLum', 'frRound', 'frShadow', 'frRough', 'frSeed']);   // valores que no se suman: gana el manual si lo tocaste
 /* Grano propio del filtro: fGrain escala SOLO la cantidad (0 = el filtro no mete grano; 1 = el del filtro; hasta 1,5). Con 0 también se quitan
    el tamaño, la rugosidad y el resto de parámetros de grano del filtro, para que un grano elegido a mano salga tal cual. */
 let fGrain = 1;
@@ -2916,10 +2930,114 @@ vec3 applyLayers(vec3 c, vec2 fuv, int stage){
   return c;
 }
 
+uniform float uFrMask;          // 1 = pasada del mapa de realce HDR: el marco no recibe realce (queda transparente)
+float frN(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float frFbm(vec2 p){ float s = 0.0, a = 0.5; for (int k = 0; k < 5; k++){ s += a * frN(p); p = p * 2.03 + 17.3; a *= 0.5; } return s / 0.96875; }
+float frBox(vec2 p, vec2 hp, float r){ vec2 q = abs(p) - hp + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+// Marco: devuelve la capa que se pone encima de la foto (rgb, a = cobertura). Fuera del rectángulo de la foto a = 1.
+vec4 frameLayer(vec2 dO, vec2 cen, vec2 hp, float tt, int st){
+  float aa = 0.8 / uZoom;
+  vec2 p = dO - cen;
+  float seed = u_frSeed * 13.17;
+  float lum = u_frLum;
+  float chroma = (1.0 - abs(2.0 * lum - 1.0)) * u_frSat;
+  vec3 col = clamp(vec3(lum) + chroma * (hue2rgb(u_frHue / 360.0) - 0.5), 0.0, 1.0);
+  float mh = min(hp.x, hp.y);
+  float r = u_frRound * 0.35 * mh;
+  if (st == 5) r = max(r, 0.035 * mh);
+  float sd = frBox(p, hp, r);
+  float rough = u_frRough;
+  float cov = 1.0 - smoothstep(-aa, aa, sd);             // cobertura de la foto
+  vec3 fc = col;                                          // color del marco en este punto
+  float innerA = 0.0; vec3 innerC = vec3(0.0);            // lo que se pone SOBRE la foto (quemado, borde oscuro)
+  float sdS = frBox(p + vec2(0.0, tt * 0.10), hp, r);     // sombra: la foto proyecta hacia abajo
+  float shadow = u_frShadow * 0.6 * exp(-max(sdS, 0.0) / max(tt * 0.28, 1.0));
+  if (st == 1){
+    fc *= 1.0 - shadow;
+  } else if (st == 2){                                    // Polaroid: papel con grano suave, viñeta de tarjeta y sombra fina junto a la foto
+    float n = frN(dO / max(tt * 0.035, 0.7));
+    fc *= (1.0 - 0.03 * (n - 0.5) * 2.0);
+    vec2 dc = abs(dO) / (0.5 * uOut);
+    fc *= 1.0 - 0.06 * pow(max(dc.x, dc.y), 6.0);
+    fc *= 1.0 - 0.22 * exp(-max(sd, 0.0) / max(tt * 0.018, 1.0));
+    fc *= 1.0 - shadow;
+  } else if (st == 3){                                    // Paspartú: cartulina con bisel inclinado alrededor de la foto
+    vec2 qq = abs(p) - hp;
+    vec2 nrm = qq.x > qq.y ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
+    float shade = dot(nrm, vec2(-0.7071, 0.7071));
+    float bw = tt * 0.085;
+    float ring = (1.0 - smoothstep(bw - aa, bw + aa, sd)) * step(0.0, sd);
+    fc = mix(fc, clamp(fc * (1.0 + 0.16 * shade) + 0.04 * shade, 0.0, 1.0), ring);
+    fc *= 1.0 - 0.28 * exp(-max(sd, 0.0) / max(tt * 0.010, 0.9));
+    float n = frN(dO / max(tt * 0.04, 0.7)); fc *= (1.0 - 0.025 * (n - 0.5) * 2.0);
+    fc *= 1.0 - shadow * 0.8;
+  } else if (st == 4){                                    // Papel rasgado: borde de la foto irregular con una franja de papel blanco fibroso
+    float n1 = frFbm(dO / (tt * 0.45) + seed), n2 = frFbm(dO / (tt * 0.09) + seed * 1.7 + 9.0);
+    float amp = tt * (0.08 + 0.9 * rough);
+    float sdP = sd + (n1 * 0.75 + n2 * 0.25) * amp;
+    cov = 1.0 - smoothstep(-aa, aa, sdP);
+    float bw = tt * (0.10 + 0.28 * rough);
+    float pe = sdP - bw * (0.55 + 0.9 * frN(dO / (tt * 0.07) + seed + 3.0));
+    float pc = 1.0 - smoothstep(-aa * 1.5, aa * 1.5, pe);
+    float fib = frN(dO / max(tt * 0.025, 0.7) + seed) * 0.6 + frN(dO / max(tt * 0.008, 0.5) + seed) * 0.4;
+    vec3 paper = vec3(0.955, 0.94, 0.89) * (0.90 + 0.10 * fib);
+    paper *= 1.0 - 0.22 * smoothstep(0.0, bw, sdP);
+    vec3 bg = fc * (1.0 - shadow);
+    fc = mix(bg, paper, pc);
+  } else if (st == 5){                                    // Negativo: marco oscuro de película, esquinas redondeadas, borde irregular y luz ámbar
+    float n1 = frFbm(dO / (tt * 0.35) + seed), n2 = frFbm(dO / (tt * 0.07) + seed * 1.3);
+    float amp = tt * (0.04 + 0.35 * rough);
+    float sdP = sd + (n1 * 0.6 + n2 * 0.4) * amp;
+    cov = 1.0 - smoothstep(-aa, aa, sdP);
+    vec3 amber = vec3(1.0, 0.52, 0.14);
+    float gl = exp(-max(sdP, 0.0) / (tt * 0.12)) * (0.25 + 0.6 * n2);
+    fc = clamp(col + amber * gl * 0.6, 0.0, 1.0);
+    float inA = exp(-max(-sdP, 0.0) / (tt * 0.35));
+    innerA = inA * 0.55; innerC = mix(vec3(0.02, 0.008, 0.0), amber * 0.35, inA * inA * 0.5);
+  } else if (st == 6){                                    // Quemado: el borde de la foto se carboniza, con una línea de brasa y ceniza en el marco
+    float n1 = frFbm(dO / (tt * 0.5) + seed), n2 = frFbm(dO / (tt * 0.1) + seed * 1.9);
+    float amp = tt * (0.25 + 1.1 * rough);
+    float sdP = sd + (n1 * 0.7 + n2 * 0.3) * amp;
+    cov = 1.0 - smoothstep(-aa, aa, sdP);
+    float wb = tt * (0.35 + 0.9 * rough);
+    float t = clamp(-sdP / wb, 0.0, 1.0);
+    float charA = pow(1.0 - t, 1.6);
+    vec3 charC = mix(vec3(0.05, 0.02, 0.005), vec3(0.32, 0.12, 0.02), pow(t, 0.8) * 0.8);
+    float em = exp(-pow((sdP + wb * 0.06) / (wb * 0.09), 2.0));
+    vec3 ember = vec3(1.0, 0.42, 0.06) * (0.6 + 0.8 * n2);
+    charC = mix(charC, ember, clamp(em * 0.75, 0.0, 1.0));
+    innerA = max(charA, em * 0.9); innerC = charC;
+    float ash = exp(-max(sdP, 0.0) / (tt * 0.3));
+    fc = mix(col, vec3(0.08, 0.04, 0.01), ash * 0.9);
+    fc = clamp(fc + ember * 0.5 * exp(-max(sdP, 0.0) / (tt * 0.25)) * (0.3 + 0.7 * n2), 0.0, 1.0);
+  } else {
+    fc *= 1.0 - shadow;
+  }
+  float aOut = 1.0 - cov, aIn = cov * innerA, a = aOut + aIn;
+  vec3 rgb = a > 1e-4 ? (fc * aOut + innerC * aIn) / a : fc;
+  return vec4(rgb, a);
+}
+
 void main(){
   // Posición del fragmento en píxeles de la imagen de salida (y hacia arriba) medida desde el centro del encuadre.
   // La vista (zoom y desplazamiento) entra aquí, de modo que TODO lo demás se calcula en coordenadas de imagen.
-  vec2 d = (gl_FragCoord.xy - 0.5 * uRes) / uZoom + uCenter;
+  vec2 dO = (gl_FragCoord.xy - 0.5 * uRes) / uZoom + uCenter;      // posición en el lienzo (con marco, la foto ocupa solo una parte)
+  vec2 d = dO;
+  bool frOn = u_frStyle > 0.5;
+  vec2 frCen = vec2(0.0), frHp = vec2(0.0); float frTT = 0.0; int frSt = 0;
+  if (frOn){
+    frSt = int(u_frStyle + 0.5);
+    float shm = min(uOut.x, uOut.y);
+    float mm = frSt == 2 ? 0.85 : (frSt == 3 ? 1.7 : 1.0);
+    frTT = shm * (0.012 + 0.2 * u_frThick) * mm;
+    float ex = frSt == 2 ? frTT * 2.4 : 0.0;                         // Polaroid: más margen abajo
+    float sc = max(min((uOut.x - 2.0 * frTT) / uOut.x, (uOut.y - 2.0 * frTT - ex) / uOut.y), 0.05);
+    frCen = vec2(0.0, ex * 0.5); frHp = 0.5 * uOut * sc;
+    d = (dO - frCen) / sc;                                            // TODO el procesado trabaja con la foto ya encogida
+  }
   vec2 fuv = d / uOut + 0.5;                        // coordenadas del encuadre, 0..1
   bool inside = fuv.x >= 0.0 && fuv.x <= 1.0 && fuv.y >= 0.0 && fuv.y <= 1.0;
   mat2 M = mat2(uMv.x, uMv.y, uMv.z, uMv.w);
@@ -2927,10 +3045,20 @@ void main(){
   vec2 epx = 1.5 / uTexSize;
   bool inImg = uv.x >= -epx.x && uv.x <= 1.0 + epx.x && uv.y >= -epx.y && uv.y <= 1.0 + epx.y;
   bool vis = (inside || uShowAll > 0.5) && inImg;
+  vec4 fr = vec4(0.0);
+  if (frOn){
+    fr = frameLayer(dO, frCen, frHp, frTT, frSt);
+    bool outer = abs(dO.x) <= 0.5 * uOut.x && abs(dO.y) <= 0.5 * uOut.y;
+    if (!vis){ outColor = outer ? (uFrMask > 0.5 ? vec4(0.0) : vec4(fr.rgb, 1.0)) : vec4(0.0); return; }
+  }
   if (!vis){ outColor = vec4(0.0); return; }
 
   vec3 base = srcSample(uv);
-  if (uBypass > 0.5){ outColor = vec4(base, 1.0); return; }
+  if (uBypass > 0.5){
+    float al = 1.0; vec3 bb = base;
+    if (frOn){ if (uFrMask > 0.5) al = 1.0 - fr.a; else bb = mix(base, fr.rgb, fr.a); }
+    outColor = vec4(bb * al, al); return;
+  }
 
   // Aberración cromática lateral: rojo y azul se desplazan en sentidos opuestos hacia los bordes
   if (u_aberration > 0.0){
@@ -3293,10 +3421,12 @@ ${hslCalls}
   }
 #endif
 
-  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  vec3 resC = clamp(c, 0.0, 1.0);
+  if (frOn) resC = mix(resC, fr.rgb, fr.a);
+  outColor = vec4(resC, 1.0);
 }`;
 
-const UNIFORM_NAMES = ['uTex','uRes','uTexSize','uMv','uBypass','uHslAny','uOut','uRefLong','uZoom','uCenter','uDust','uGrain','uDz','uDzGrain','uDzG','uGrainTile','uGrainLod','uGrainGain','uGrainEnc','uImg','uCap','uLut','uLutAmt','uCurve','uCurveOn','uNL','uLA','uLB','uLC','uLD','uL0','uL1','uL2','uL3','uOff','uShowAll','uMask','uMaskOn','uSkinGain','uSkinReg','uSkinView', ...ALL.map(p => 'u_' + p[0])];
+const UNIFORM_NAMES = ['uFrMask','uTex','uRes','uTexSize','uMv','uBypass','uHslAny','uOut','uRefLong','uZoom','uCenter','uDust','uGrain','uDz','uDzGrain','uDzG','uGrainTile','uGrainLod','uGrainGain','uGrainEnc','uImg','uCap','uLut','uLutAmt','uCurve','uCurveOn','uNL','uLA','uLB','uLC','uLD','uL0','uL1','uL2','uL3','uOff','uShowAll','uMask','uMaskOn','uSkinGain','uSkinReg','uSkinView', ...ALL.map(p => 'u_' + p[0])];
 function buildProgStart(g, withDz){
   const mk = (type, s) => { const sh = g.createShader(type); g.shaderSource(sh, s); g.compileShader(sh); return sh; };
   const pr = g.createProgram();
@@ -4112,6 +4242,8 @@ function draw(full){
   for (const p of HSLP) if (Math.abs(e[p[0]]) > 0.001) { any = 1; break; }
   gl.uniform1f(loc.uHslAny, any);
   for (const p of ALL) gl.uniform1f(loc['u_' + p[0]], e[p[0]]);
+  if (full !== true && (editCrop || brushOn)) gl.uniform1f(loc.u_frStyle, 0);
+  gl.uniform1f(loc.uFrMask, window.__frMask ? 1 : 0);
   gl.uniform4f(loc.uImg, imgStats[0], imgStats[1], imgStats[2], imgStats[3]);
   gl.uniform1f(loc.uSkinGain, (maskObj && maskObj.anyS) ? 1 : (imgStats[4] === undefined ? 1 : imgStats[4]));
   gl.uniform1f(loc.uSkinReg, (maskObj && maskObj.anyS) ? 1 : 0);
@@ -4750,12 +4882,12 @@ var imgToken = 0, uiReady = false;
 const refreshers = [];
 const P = id => document.getElementById('tab-' + id);
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
-const HUE_IDS = new Set(['leakHue', 'shHue', 'hiHue', 'midHue', 'dzTintHue', 'dzGlowHue', 'dzHalHue']);      // con pista de color
-const NOMOD_IDS = new Set([...HUE_IDS, 'leakAngle', 'leakType', 'leakSeed', 'dustSeed', 'dzMode', 'dzAngle', 'dzFocusPos', 'dzGlowMode', 'dzGrainMode']);                 // no cuentan como «editado» por sí solos
+const HUE_IDS = new Set(['frHue', 'leakHue', 'shHue', 'hiHue', 'midHue', 'dzTintHue', 'dzGlowHue', 'dzHalHue']);      // con pista de color
+const NOMOD_IDS = new Set([...HUE_IDS, 'frSeed', 'leakAngle', 'leakType', 'leakSeed', 'dustSeed', 'dzMode', 'dzAngle', 'dzFocusPos', 'dzGlowMode', 'dzGrainMode']);                 // no cuentan como «editado» por sí solos
 const FMT = {
   exposure: v => (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + Math.abs(v).toFixed(2),
   grainSize: v => v.toFixed(2) + '×',
-  leakHue: v => Math.round(v) + '°', leakAngle: v => Math.round(v) + '°',
+  frHue: v => Math.round(v) + '°', leakHue: v => Math.round(v) + '°', leakAngle: v => Math.round(v) + '°',
   shHue: v => Math.round(v) + '°', hiHue: v => Math.round(v) + '°', midHue: v => Math.round(v) + '°',
 };
 ['flashOp', 'glowOp', 'dreamOp', 'halOp', 'leakOp', 'dustOp', 'aberOp'].forEach(id => { FMT[id] = v => Math.round(v * 100) + '%'; });
@@ -4812,7 +4944,7 @@ const plainSliders = (panel, ids) => { const w = document.createElement('div'); 
 
 /* Herramientas (columna izquierda) */
 let lastTab = 'adjust';
-const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
+const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', frame: 'Marco', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
 const TAB_ACT = {};                       // acción de cabecera de cada herramienta: { icon, label, fn }
 let curTab = 'filters';
 const pAct = document.getElementById('pAct');
@@ -4905,6 +5037,36 @@ FX_GROUPS.forEach(([name, open, items]) => {
     btns[6].addEventListener('click', () => { if (Math.round(getE('leakSeed')) === 0) { setE('leakSeed', 1 + Math.floor(Math.random() * 9999)); refreshers.forEach(f => f()); requestDraw(); } });
   }
 });
+/* Marco */
+const FR_IDS = ['frStyle', 'frThick', 'frHue', 'frSat', 'frLum', 'frRound', 'frShadow', 'frRough', 'frSeed'];
+const FR_STYLES = ['Sin marco', 'Liso', 'Polaroid', 'Paspartú', 'Papel rasgado', 'Negativo', 'Quemado'];
+const FR_SUGG = [[40, 0, 0], [40, 0, 0], [45, 0.30, 0.94], [40, 0.22, 0.93], [40, 0, 0], [40, 0, 0], [40, 0, 0]];      // color que sugiere cada estilo (tono, intensidad, brillo)
+const FR_COLORS = [['Negro', [40, 0, 0]], ['Blanco', [40, 0, 1]], ['Crema', [45, 0.30, 0.94]]];
+(function buildFrame(){
+  const pan = P('frame');
+  const mkPills = (d, label, names, isOn, pick) => {
+    const row = document.createElement('div'); row.className = 'pills'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
+    const btns = names.map((t, i) => { const b = document.createElement('button'); b.className = 'pill'; b.textContent = t; b.onclick = () => { pick(i); refreshers.forEach(f => f()); requestDraw(); }; row.appendChild(b); return b; });
+    const paint = () => btns.forEach((b, i) => b.classList.toggle('on', isOn(i)));
+    refreshers.push(paint); paint(); d.lastElementChild.prepend(row); return row;
+  };
+  const colOf = () => [getE('frHue'), getE('frSat'), getE('frLum')];
+  const sameCol = (a, b) => Math.abs(a[0] - b[0]) < 0.6 && Math.abs(a[1] - b[1]) < 0.006 && Math.abs(a[2] - b[2]) < 0.006;
+  const setCol = c => { setE('frHue', c[0]); setE('frSat', c[1]); setE('frLum', c[2]); };
+  const dE = addGroup(pan, 'Estilo', true, [['frThick', 'Grosor']]);
+  mkPills(dE, 'Estilo de marco', FR_STYLES, i => Math.round(getE('frStyle')) === i, i => {
+    const prev = Math.round(getE('frStyle'));
+    if (i > 0 && (prev === 0 || sameCol(colOf(), FR_SUGG[prev]))) setCol(FR_SUGG[i]);      // solo cambia el color si no lo habías tocado
+    setE('frStyle', i);
+  });
+  UI_GROUPS[UI_GROUPS.length - 1].ids = ['frStyle', 'frThick'];
+  const dC = addGroup(pan, 'Color', false, [['frHue', 'Tono'], ['frSat', 'Intensidad'], ['frLum', 'Brillo']]);
+  mkPills(dC, 'Color del marco', FR_COLORS.map(c => c[0]), i => sameCol(colOf(), FR_COLORS[i][1]), i => { setCol(FR_COLORS[i][1]); if (Math.round(getE('frStyle')) === 0) setE('frStyle', 1); });
+  addGroup(pan, 'Forma', false, [['frRound', 'Esquinas'], ['frShadow', 'Sombra']]);
+  const dB = addGroup(pan, 'Borde', false, [['frRough', 'Irregularidad']]);
+  addSeedRow(dB, 'frSeed');
+})();
+TAB_ACT.frame = { icon: 'i-reset', label: 'Restablecer', fn: () => resetIds(FR_IDS) };
 const resetIds = ids => { ids.forEach(id => { vals[id] = DEF[id]; }); if (ids.some(id => GRAIN_IDS.includes(id))) { clearGallery(); fGrain = 1; } refreshers.forEach(f => f()); requestDraw(); };
 TAB_ACT.adjust = { icon: 'i-reset', label: 'Restablecer', fn: () => resetIds(ADJ_IDS) };
 TAB_ACT.fx = { icon: 'i-reset', label: 'Restablecer', fn: () => resetIds(FX_IDS) };
@@ -6179,7 +6341,7 @@ function updateDots(){
   const mod = id => !NOMOD_IDS.has(id) && Math.abs((uiEff(id) ? E[id] : vals[id]) - DEF[id]) > 1e-6;
   const set = (t, on) => { const el = document.querySelector('#rail .rt[data-tab="' + t + '"]'); if (el) el.classList.toggle('mod', !!on); };
   set('filters', active); set('adjust', ADJ_IDS.some(mod) || (isDock() && !curvesAllId(curves)));
-  if (window.__cvSync) __cvSync(); set('curves', !curvesAllId(curves)); set('grain', GRAIN_IDS.some(mod)); set('fx', FX_IDS.some(mod)); set('dream', (typeof DZ_IDS !== 'undefined' && DZ_IDS.some(mod)) || (!!active && typeof isDreamLook === 'function' && isDreamLook(active.name)));
+  if (window.__cvSync) __cvSync(); set('curves', !curvesAllId(curves)); set('grain', GRAIN_IDS.some(mod)); set('fx', FX_IDS.some(mod)); set('frame', mod('frStyle')); set('dream', (typeof DZ_IDS !== 'undefined' && DZ_IDS.some(mod)) || (!!active && typeof isDreamLook === 'function' && isDreamLook(active.name)));
   set('brush', !!(maskObj && maskObj.any));
   set('layers', layers.length > 0);
   set('crop', geo.angle !== 0 || geo.aspect !== 'orig' || !!geo.rect || (geo.q % 4) !== 0 || geo.flip);
@@ -6240,8 +6402,8 @@ function groupsMode(dock){      // en la barra los grupos van abiertos (cada chi
 /* Piezas de la barra: iconos de los efectos, parejas de deslizadores (una sola herramienta con dos deslizadores) y grupos de los chips */
 const PAIRS = [['temp', 'tint', 'Balance de blancos'], ['skin', 'skinRange', 'Tono de piel'] ];          // Tono dividido ya no usa parejas: es una sola herramienta con zonas (más abajo)
 (function decorateDock(){
-  const FXI = { 'Flash': 't-flash', 'Resplandor': 't-glow', 'Dreamy': 't-dream', 'Halación': 't-hal', 'Fuga de luz': 't-leak', 'Polvo y arañazos': 't-dust', 'Aberración cromática': 't-aber' };
-  document.querySelectorAll('#tab-fx details.grp > summary').forEach(s => {
+  const FXI = { 'Flash': 't-flash', 'Resplandor': 't-glow', 'Dreamy': 't-dream', 'Halación': 't-hal', 'Fuga de luz': 't-leak', 'Polvo y arañazos': 't-dust', 'Aberración cromática': 't-aber', 'Estilo': 't-size', 'Color': 't-hue', 'Forma': 't-soft', 'Borde': 't-rough' };
+  document.querySelectorAll('#tab-fx details.grp > summary, #tab-frame details.grp > summary').forEach(s => {
     const n = (s.firstChild && s.firstChild.textContent || '').trim(); s.dataset.n = n;
     s.insertAdjacentHTML('afterbegin', '<svg class="ic tic"><use href="#' + (FXI[n] || 't-dial') + '"/></svg>');
   });
@@ -6401,7 +6563,7 @@ function focusSetOf(t){
 }
 function focusOpenList(){        // las herramientas que se ven en la tira (para saltar de una a otra desde el nombre)
   const sec = document.querySelector('#pbody > section.on'); if (!sec) return [];
-  return [...sec.querySelectorAll('.sl, #tab-fx details.grp, #tab-dream details.grp')].filter(e => e.offsetParent !== null && !e.classList.contains('sub') && !e.classList.contains('off'));
+  return [...sec.querySelectorAll('.sl, #tab-fx details.grp, #tab-dream details.grp, #tab-frame details.grp')].filter(e => e.offsetParent !== null && !e.classList.contains('sub') && !e.classList.contains('off'));
 }
 function fitAndRedraw(){ if (hasImage) applyGeom(); }
 function openFocus(t, keepList){
@@ -6450,7 +6612,7 @@ function cancelFocus(){          // ✕: deja la herramienta como estaba al abri
 }
 pbodyEl.addEventListener('click', ev => {
   if (!isDock() || focusEls.length) return;
-  const sm = ev.target.closest('#tab-fx details.grp > summary, #tab-dream details.grp > summary');
+  const sm = ev.target.closest('#tab-fx details.grp > summary, #tab-dream details.grp > summary, #tab-frame details.grp > summary');
   if (sm) { ev.preventDefault(); openFocus(sm.parentNode); return; }
   const sl = ev.target.closest('.sl');
   if (sl && !sl.classList.contains('off') && !sl.classList.contains('sub')) openFocus(sl);
@@ -7775,7 +7937,8 @@ var HDRB = null;
     const oc = o.getContext('2d', { willReadFrequently: true }), od = oc.getImageData(0, 0, bw, bh), d = od.data;
     for (let i = 0, k = 0; k < n; i += 4, k++) {
       let w = (Y[k] / ref - 0.38) / 0.62; w = w < 0 ? 0 : w > 1 ? 1 : w; w = w * w * (3 - 2 * w);
-      const v = Math.max(d[i], Math.round(w * 255)); d[i] = d[i + 1] = d[i + 2] = v;
+      const al = d[i + 3] / 255;      // el marco sale transparente en el mapa: no recibe realce
+      const v = Math.max(d[i], Math.round(w * 255 * al)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
     }
     oc.putImageData(od, 0, 0);
   }
@@ -7785,13 +7948,13 @@ var HDRB = null;
     const G = curGeom, sv = { bypass, ly: layersSuppress, sm: brushSt.showMask, sk: skinView };
     const o = document.createElement('canvas'); o.width = bw; o.height = bh;
     try {
-      bypass = 1; layersSuppress = true; brushSt.showMask = false; skinView = false;
+      bypass = 1; layersSuppress = true; brushSt.showMask = false; skinView = false; window.__frMask = 1;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ensureBoostTex());
       cv.width = G.w; cv.height = G.h; draw(true);
       const c = o.getContext('2d'); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(cv, 0, 0, bw, bh);
     } finally {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-      bypass = sv.bypass; layersSuppress = sv.ly; brushSt.showMask = sv.sm; skinView = sv.sk;
+      bypass = sv.bypass; layersSuppress = sv.ly; brushSt.showMask = sv.sm; skinView = sv.sk; window.__frMask = 0;
     }
     try { lumaBoost(snap, o, bw, bh); } catch (e) { console.error(e); }
     return o;
