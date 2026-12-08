@@ -2284,7 +2284,7 @@ const GROUPS = [
     ['midSat','Medios · intens.',0,1,0.01,0],
   ]],
   ['Marco', false, [
-    ['frStyle','Estilo de marco',0,12,1,0],
+    ['frStyle','Estilo de marco',0,9,1,0],
     ['frThick','Grosor',0,1,0.01,0.3],
     ['frHue','Tono del marco',0,360,1,40],
     ['frSat','Intensidad del color',0,1,0.01,0],
@@ -2932,42 +2932,43 @@ vec3 applyLayers(vec3 c, vec2 fuv, int stage){
 
 uniform float uFrEdge;          // 1 = solo en pantalla: línea gris fina en el borde del lienzo cuando el marco es oscuro
 uniform float uFrMask;          // 1 = pasada del mapa de realce HDR: el marco no recibe realce (queda transparente)
+uniform sampler2D uFrTex;       // texto del marco (4 filas de 64 texels: marca, números, datos de la foto, fecha)
+uniform vec4 uFrTw;             // ancho en texels de cada fila
+uniform vec3 uFrTc;             // color del texto
 float frN(vec2 p){
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float frFbm(vec2 p){ float s = 0.0, a = 0.5; for (int k = 0; k < 5; k++){ s += a * frN(p); p = p * 2.03 + 17.3; a *= 0.5; } return s / 0.96875; }
 float frBox(vec2 p, vec2 hp, float r){ vec2 q = abs(p) - hp + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-const int FR7[11] = int[11](63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 119);       // dígitos 0-9 y A en siete segmentos
-float frSeg(vec2 q, vec2 c, vec2 h, float aq){ vec2 d = abs(q - c) - h; return 1.0 - smoothstep(-aq, aq, max(d.x, d.y)); }
-float frGlyph(vec2 q, int c, float aq){
-  int m = FR7[c]; float r = 0.0;
-  if ((m & 1) != 0) r = max(r, frSeg(q, vec2(.3, .94), vec2(.24, .06), aq));
-  if ((m & 2) != 0) r = max(r, frSeg(q, vec2(.54, .74), vec2(.06, .2), aq));
-  if ((m & 4) != 0) r = max(r, frSeg(q, vec2(.54, .26), vec2(.06, .2), aq));
-  if ((m & 8) != 0) r = max(r, frSeg(q, vec2(.3, .06), vec2(.24, .06), aq));
-  if ((m & 16) != 0) r = max(r, frSeg(q, vec2(.06, .26), vec2(.06, .2), aq));
-  if ((m & 32) != 0) r = max(r, frSeg(q, vec2(.06, .74), vec2(.06, .2), aq));
-  if ((m & 64) != 0) r = max(r, frSeg(q, vec2(.3, .5), vec2(.24, .06), aq));
-  return r;
+float frHv(float seed, float k){ return hash12(vec2(seed * 0.731 + k * 7.13, k + 1.7)); }
+void frOver(inout float A, inout vec3 C, float a, vec3 c){ float n = A + a - A * a; C = (C * A * (1.0 - a) + c * a) / max(n, 1e-4); A = n; }
+// Texto: q.x = distancia a lo largo desde el inicio, q.y = altura sobre la base; h = altura de las mayúsculas en px
+float frTxt(int row, vec2 q, float h){
+  float texel = h / 36.0, tx = q.x / texel, ty = q.y / texel;
+  float tw = row == 0 ? uFrTw.x : (row == 1 ? uFrTw.y : (row == 2 ? uFrTw.z : uFrTw.w));
+  if (tx < 0.0 || tx > tw || ty < -14.0 || ty > 48.0) return 0.0;
+  return texture(uFrTex, vec2(tx / 4096.0, (float(row) * 64.0 + 50.0 - ty) / 256.0)).r;
 }
-// Línea de «texto» de borde de película (cifras al azar, fijas por semilla): q = posición desde el inicio de la línea, y = 0 en la base
-float frText(vec2 q, float h, float aa, float sd){
-  float cw = h * 0.95, k = floor(q.x / cw);
-  vec2 g = vec2((q.x - k * cw) / h, q.y / h);
-  if (g.y < -0.05 || g.y > 1.05 || g.x > 0.65 || k < 0.0) return 0.0;
-  float r = hash12(vec2(k, sd));
-  if (r < 0.2 || mod(k, 6.0) == 5.0) return 0.0;
-  int c = int(min(floor(hash12(vec2(k * 1.7, sd + 3.0)) * 11.0), 10.0));
-  return frGlyph(g, c, aa / h);
+// Trazo de pincel: q.x a lo largo (centrado), q.y a lo ancho; L = semilongitud, W = semiancho medio, dry = sequedad (0..1)
+float frStroke(vec2 q, float L, float W, float sd, float dry, float aa){
+  float u = q.x / L;
+  float taper = smoothstep(1.0, 0.80, abs(u));
+  float wv = W * (0.78 + 0.45 * frFbm(vec2(q.x / (W * 3.0), sd))) * mix(0.35, 1.0, taper);
+  float ac = q.y / max(wv, 1e-3);
+  float wob = 0.30 * (frN(vec2(q.x / (W * 0.55), sd + 4.0)) - 0.5);
+  float edge = 1.0 - smoothstep(0.80 - aa / max(wv, 1e-3), 1.0, abs(ac) + wob);
+  float b = frN(vec2(q.x / (W * 4.0), q.y / (W * 0.05) + sd * 3.0)) * 0.6 + frN(vec2(q.x / (W * 1.3), q.y / (W * 0.017) + sd * 7.0)) * 0.4;
+  float dm = smoothstep(dry * 0.75 - 0.12, dry * 0.75 + 0.18, b + 0.55 * (1.0 - abs(ac)) + 0.5 * taper);
+  return edge * dm * step(abs(u), 1.0);
 }
 // Margen (en unidades T) de cada estilo: x, arriba, abajo
 vec3 frMargins(int st, float T, bool pt){
   vec3 m = vec3(1.0);
   if (st == 2) m = vec3(0.85, 0.85, 2.89); else if (st == 3) m = vec3(1.7); else if (st == 4) m = vec3(1.1, 1.1, 3.6);
-  else if (st == 5) m = vec3(1.3); else if (st == 6) m = vec3(0.9); else if (st == 8) m = vec3(0.9);
-  else if (st == 9) m = vec3(1.0, 1.0, 1.9);
-  else if (st == 11) m = pt ? vec3(1.9, 0.35, 0.35) : vec3(0.35, 1.9, 1.9);
+  else if (st == 5) m = vec3(1.3);
+  else if (st == 7) m = vec3(1.0, 1.0, 1.9);
+  else if (st == 9) m = pt ? vec3(1.9, 0.35, 0.35) : vec3(0.35, 1.9, 1.9);
   return m * T;
 }
 // Marco: devuelve la capa que se pone encima de la foto (rgb, a = cobertura). Fuera del rectángulo de la foto a = 1.
@@ -2983,18 +2984,14 @@ vec4 frameLayer(vec2 dO, vec2 cen, vec2 hp, float T, int st){
   float rough = u_frRough;
   float sd = frBox(p, hp, rr);
   float cov = 1.0 - smoothstep(-aa, aa, sd);              // cobertura de la foto
-  vec3 fc = col;                                          // color del marco en este punto
+  vec3 fc = col;                                          // color del marco en este punto (liso: sin ruido ni degradados)
   float innerA = 0.0; vec3 innerC = vec3(0.0);            // lo que se pone SOBRE la foto
   float sdS = frBox(p + vec2(0.0, T * 0.10), hp, rr);     // sombra: la foto proyecta hacia abajo
   float shadow = u_frShadow * 0.6 * exp(-max(sdS, 0.0) / max(T * 0.28, 1.0));
   if (st == 1){
     fc *= 1.0 - shadow;
-  } else if (st == 2){                                    // Polaroid: papel con grano suave, viñeta de tarjeta y sombra fina junto a la foto
+  } else if (st == 2){                                    // Polaroid
     float tt = T * 0.85;
-    float n = frN(dO / max(tt * 0.035, 0.7));
-    fc *= (1.0 - 0.03 * (n - 0.5) * 2.0);
-    vec2 dc = abs(dO) / (0.5 * uOut);
-    fc *= 1.0 - 0.06 * pow(max(dc.x, dc.y), 6.0);
     fc *= 1.0 - 0.22 * exp(-max(sd, 0.0) / max(tt * 0.018, 1.0));
     fc *= 1.0 - shadow;
   } else if (st == 3){                                    // Paspartú: cartulina con bisel inclinado alrededor de la foto
@@ -3006,23 +3003,17 @@ vec4 frameLayer(vec2 dO, vec2 cen, vec2 hp, float T, int st){
     float ring = (1.0 - smoothstep(bw - aa, bw + aa, sd)) * step(0.0, sd);
     fc = mix(fc, clamp(fc * (1.0 + 0.16 * shade) + 0.04 * shade, 0.0, 1.0), ring);
     fc *= 1.0 - 0.28 * exp(-max(sd, 0.0) / max(tt * 0.010, 0.9));
-    float n = frN(dO / max(tt * 0.04, 0.7)); fc *= (1.0 - 0.025 * (n - 0.5) * 2.0);
     fc *= 1.0 - shadow * 0.8;
-  } else if (st == 4){                                    // Instax: tarjeta con esquinas de foto suaves, brillo en diagonal y margen inferior ancho
+  } else if (st == 4){                                    // Instax: esquinas de foto suaves y margen inferior ancho
     float r4 = 0.018 * mh + u_frRound * 0.3 * mh;
     sd = frBox(p, hp, r4); cov = 1.0 - smoothstep(-aa, aa, sd);
     sdS = frBox(p + vec2(0.0, T * 0.10), hp, r4);
-    vec2 dc = dO / (0.5 * uOut);
-    fc *= 1.0 + 0.035 * dot(dc, vec2(-0.6, 0.8));
-    fc *= 1.0 - 0.07 * smoothstep(0.55, 1.0, max(abs(dc.x), abs(dc.y)));
     fc *= 1.0 - 0.20 * exp(-max(sd, 0.0) / max(T * 0.02, 1.0));
     fc *= 1.0 - u_frShadow * 0.6 * exp(-max(sdS, 0.0) / max(T * 0.28, 1.0));
-    fc *= 1.0 - 0.02 * (frN(dO / max(T * 0.04, 0.7)) - 0.5) * 2.0;
   } else if (st == 5){                                    // Washi: foto sobre papel con dos cintas adhesivas de colores en las esquinas
     sd = frBox(p, hp, rr * 0.5); cov = 1.0 - smoothstep(-aa, aa, sd);
     float sh2 = max(u_frShadow, 0.35) * 0.6 * exp(-max(frBox(p + vec2(T * 0.04, T * 0.10), hp, 0.0), 0.0) / max(T * 0.30, 1.0));
-    float fib = frN(dO / max(T * 0.05, 0.7) + seed) * 0.5 + frN(dO / max(T * 0.012, 0.6) + seed) * 0.5;
-    fc = col * (0.95 + 0.05 * fib) * (1.0 - sh2);
+    fc = col * (1.0 - sh2);
     float tA = 0.0; vec3 tC = vec3(0.0);
     for (int i = 0; i < 2; i++){
       float sx = i == 0 ? -1.0 : 1.0, a = i == 0 ? 0.7854 : -0.7854;
@@ -3032,113 +3023,115 @@ vec4 frameLayer(vec2 dO, vec2 cen, vec2 hp, float T, int st){
       float zig = abs(fract(q.y / (th * 0.16)) - 0.5) * 2.0;
       float ex = tw * 0.5 - zig * th * 0.10;
       float inT = 1.0 - smoothstep(-aa, aa, max(abs(q.x) - ex, abs(q.y) - th * 0.5));
-      float hh = fract(hash12(vec2(seed + 1.0, float(i) * 3.7 + 1.0)) + float(i) * 0.37);
+      float hh = fract(frHv(seed, 1.0) + float(i) * 0.37);
       vec3 tc = mix(hue2rgb(hh), vec3(1.0), 0.50);
       tc *= 0.94 + 0.06 * frN(vec2(q.x / (T * 0.03), q.y / (T * 0.6)) + seed);
       tc += 0.05 * (1.0 - smoothstep(0.0, th * 0.5, abs(q.y)));
-      float al = inT * 0.80;
-      tC = mix(tC, tc, al / max(tA + al - tA * al, 1e-4)); tA = tA + al - tA * al;
+      frOver(tA, tC, inT * 0.80, tc);
     }
     fc = mix(fc, tC, tA); innerA = tA; innerC = tC;
-  } else if (st == 6){                                    // Píxeles: el borde de la foto se disuelve en bloques cuadrados
-    float blk = max(T * 0.16, 2.0);
-    vec2 b = floor(dO / blk);
-    vec2 pb = (b + 0.5) * blk - cen;
-    float db = -frBox(pb, hp, 0.0);
-    float prob = 1.0 - smoothstep(0.0, T * (0.5 + 1.6 * rough), db);
-    float r = hash12(b + seed * 0.37);
-    bool isF = db <= 0.0 || r < prob * 0.95;
-    cov = isF ? 0.0 : 1.0;
-    float shd = 0.82 + 0.3 * hash12(b * 1.3 + seed);
-    fc = clamp(col * shd + 0.05 * (hash12(b * 2.1 + seed) - 0.5), 0.0, 1.0);
-  } else if (st == 7){                                    // Tinta: trazo de pincel seco alrededor de la foto sobre papel
-    float r7 = u_frRound * 0.2 * mh;
-    float sdh = frBox(p, hp, r7);
-    vec2 qq = abs(p) - hp;
-    float wS = smoothstep(-T * 0.25, T * 0.25, qq.y - qq.x);
-    float tc = mix(p.y, p.x, wS);
-    float nL = frFbm(vec2(tc / (T * 2.5), seed * 0.1 + mix(3.0, 7.0, wS)));
-    float wInk = T * (0.45 + 0.4 * nL) * (0.6 + 0.7 * rough);
-    float br1 = frN(vec2(tc / (T * 1.6), sdh / (T * 0.03) + seed));
-    float br2 = frN(vec2(tc / (T * 0.35), sdh / (T * 0.011) + seed * 2.0));
-    float bristle = br1 * 0.55 + br2 * 0.45;
-    float edgeO = wInk * (0.62 + 0.5 * bristle);
-    float inkO = 1.0 - smoothstep(edgeO - aa * 1.5, edgeO, sdh);
-    float ink = inkO * smoothstep(0.10, 0.45, bristle + (1.0 - clamp(sdh / max(edgeO, 1e-3), 0.0, 1.0)) * 0.8);
-    float sdP = sdh + frFbm(p / (T * 0.4) + seed) * T * 0.08 * (0.3 + rough);
-    cov = 1.0 - smoothstep(-aa, aa, sdP);
-    vec3 paper = vec3(0.965, 0.955, 0.93) * (0.97 + 0.03 * frN(dO / max(T * 0.05, 0.7)));
-    vec3 inkC = col * (0.85 + 0.15 * bristle);
-    fc = mix(paper * (1.0 - shadow * 0.7), inkC, ink);
-  } else if (st == 8){                                    // Niebla: bruma clara que se come los bordes de la foto, línea fina oscura y gris alrededor
-    float r8 = 0.01 * mh + u_frRound * 0.3 * mh;
-    float sdh = frBox(p, hp, r8);
-    float sdP = sdh + frFbm(p / (T * 0.6) + seed) * T * 0.05 * (0.2 + rough);
-    cov = 1.0 - smoothstep(-aa, aa, sdP);
-    float line = 1.0 - smoothstep(T * 0.10 - aa, T * 0.10 + aa, sdP);
-    fc = mix(col * (1.0 - shadow), vec3(0.03), line);
-    float depth = -sdP;
-    float wf = T * (1.0 + 1.0 * rough) * (0.6 + 0.8 * frFbm(p / (T * 1.2) + seed * 1.9));
-    float haze = pow(1.0 - smoothstep(0.0, wf, depth), 1.8);
-    innerA = haze * 0.78; innerC = mix(vec3(0.95), col, 0.35);
-  } else if (st == 9){                                    // Escáner: escaneo de negativo de película, borde negro irregular de portanegativos y cifras de borde
-    float bk = T * 0.72, bkB = bk + T * 0.9;
-    float rP = 0.012 * mh + u_frRound * 0.3 * mh;
+  } else if (st == 6){                                    // Tinta: cuatro pinceladas a mano alrededor de la foto, distintas según la variación
+    float Wm = mix(0.6, 1.8, frHv(seed, 1.0)), dry = mix(0.25, 0.95, frHv(seed, 2.0)), ov = mix(0.3, 2.4, frHv(seed, 3.0));
+    float W = T * 0.27 * Wm * (0.6 + 0.8 * rough);
+    float ink = 0.0;
+    for (int i = 0; i < 4; i++){
+      bool hor = i < 2; float sg = (i == 0 || i == 3) ? 1.0 : -1.0, fi = float(i);
+      float L = (hor ? hp.x : hp.y) + W * ov * (0.6 + 0.8 * frHv(seed, 10.0 + fi));
+      float off = (hor ? hp.y : hp.x) + W * 0.55;
+      float shf = (frHv(seed, 20.0 + fi) - 0.5) * W * 1.4;
+      vec2 q = hor ? vec2(p.x - shf, p.y - sg * off) : vec2(p.y - shf, p.x - sg * off);
+      float an = (frHv(seed, 30.0 + fi) - 0.5) * 0.04;
+      q = vec2(cos(an) * q.x + sin(an) * q.y, -sin(an) * q.x + cos(an) * q.y);
+      ink = max(ink, frStroke(q, L, W, seed + fi * 5.3, dry, aa));
+    }
+    bool lightInk = dot(col, vec3(0.3, 0.6, 0.1)) > 0.6;
+    vec3 paper = lightInk ? vec3(0.07) : vec3(0.97);
+    fc = mix(paper * (1.0 - shadow * 0.7), col, ink);
+    innerA = ink; innerC = col;
+  } else if (st == 7){                                    // Escáner: escaneo de negativo, borde negro irregular de portanegativos y, si toca, datos reales de la foto
+    float v0 = frHv(seed, 1.0), v1 = frHv(seed, 2.0), v2 = frHv(seed, 3.0), v3 = frHv(seed, 4.0), v4 = frHv(seed, 5.0);
+    int tm = v2 < 0.22 ? 0 : (v2 < 0.50 ? 1 : (v2 < 0.78 ? 2 : 3));         // 0 nada, 1 marca, 2 datos, 3 ambos
+    float bk = T * mix(0.45, 0.85, v0);
+    float bkB = bk + (tm == 0 ? T * 0.15 * v1 : T * mix(0.62, 0.95, v1));
+    float rP = (0.006 + 0.02 * v3) * mh + u_frRound * 0.3 * mh;
     float sdPh = frBox(p, hp, rP);
     float sdP = sdPh + (frFbm(p / (T * 0.5) + seed) * 0.7 + frN(p / (T * 0.08) + seed) * 0.3) * T * 0.07 * (0.3 + rough * 1.4);
     cov = 1.0 - smoothstep(-aa, aa, sdP);
     vec2 hpB = hp + vec2(bk, (bk + bkB) * 0.5), cB = vec2(0.0, (bk - bkB) * 0.5);
-    float sdB = frBox(p - cB, hpB, bk * 0.9);
+    float sdB = frBox(p - cB, hpB, bk * mix(0.5, 1.8, v3));
     sdB += (frFbm(p / (T * 0.9) + seed * 1.3 + 5.0) - 0.5) * T * 0.22 * (0.3 + rough) + (frN(p / (T * 0.12) + seed + 11.0) - 0.5) * T * 0.05;
     float blk = 1.0 - smoothstep(-aa, aa, sdB);
-    float nib = smoothstep(0.78, 0.92, frN(p / (T * 0.3) + seed * 2.0)) * smoothstep(-T * 0.25, 0.0, sdB);
+    float nib = smoothstep(mix(0.95, 0.72, v4), 0.94, frN(p / (T * 0.3) + seed * 2.0)) * smoothstep(-T * 0.25, 0.0, sdB);
     blk *= 1.0 - nib;
-    vec3 outer = col * (1.0 - 0.04 * frN(dO / max(T * 0.1, 1.0) + seed)) * (1.0 - shadow * 0.5);
-    fc = mix(outer, vec3(0.025, 0.022, 0.02), blk);
-    float th = bkB * 0.34;
-    float yb = -(hp.y + bkB * 0.30);
-    float txt = frText(vec2(-(p.x) + hp.x * 0.78, p.y - yb), th, aa, seed);      // espejado, como en un escaneo por el lado de la emulsión
-    float inBand = blk * step(abs(p.x), hp.x * 0.8) * step(yb - th * 0.1, p.y) * step(p.y, yb + th * 1.1);
-    fc = mix(fc, vec3(0.9, 0.9, 0.88), txt * inBand * 0.82);
+    fc = mix(col * (1.0 - shadow * 0.5), vec3(0.025, 0.022, 0.02), blk);
+    bool mir = frHv(seed, 6.0) > 0.5;
+    float run = mir ? (hp.x * 0.94 - p.x) : (p.x + hp.x * 0.94);
+    float txt = 0.0;
+    if (tm == 3){
+      float h = bkB * 0.16;
+      txt = max(frTxt(0, vec2(run, p.y + (hp.y + bkB * 0.36)), h), frTxt(2, vec2(run, p.y + (hp.y + bkB * 0.70)), h));
+    } else if (tm == 1){ txt = frTxt(0, vec2(run, p.y + (hp.y + bkB * 0.62)), bkB * 0.24);
+    } else if (tm == 2){ txt = frTxt(2, vec2(run, p.y + (hp.y + bkB * 0.62)), bkB * 0.24); }
+    fc = mix(fc, uFrTc, txt * blk * step(abs(p.x), hp.x * 0.97) * 0.9);
     innerA = 0.55 * exp(-max(-sdP, 0.0) / max(T * 0.05, 1.0)); innerC = vec3(0.02);
-  } else if (st == 10){                                   // Película 35: rebordes negros con esquinas muy redondas y resplandor naranja de las perforaciones
-    float bk = T * 0.5;
-    float rP = 0.035 * mh + u_frRound * 0.3 * mh;
-    float sdPh = frBox(p, hp, rP);
-    float sdP = sdPh + frFbm(p / (T * 0.5) + seed) * T * 0.03 * (0.3 + rough);
+  } else if (st == 8){                                    // Película 35: rebordes negros con esquinas redondas, resplandor de las perforaciones y a veces un escape de luz en una esquina
+    float r0 = frHv(seed, 1.0), r1 = frHv(seed, 2.0), r2 = frHv(seed, 3.0), r3 = frHv(seed, 4.0), r4 = frHv(seed, 5.0), r5 = frHv(seed, 6.0);
+    int sideMode = r0 < 0.45 ? 0 : (r0 < 0.8 ? 1 : 2);
+    int ci = int(floor(r1 * 4.0));
+    vec3 gc = ci == 0 ? vec3(1.0, 0.30, 0.05) : (ci == 1 ? vec3(1.0, 0.12, 0.06) : (ci == 2 ? vec3(1.0, 0.62, 0.10) : vec3(0.95, 0.20, 0.50)));
+    vec3 lc = ci == 0 ? vec3(0.95, 0.20, 0.50) : (ci == 1 ? vec3(1.0, 0.62, 0.10) : (ci == 2 ? vec3(0.2, 0.35, 1.0) : vec3(1.0, 0.30, 0.05)));
+    float bk = T * mix(0.3, 0.75, r2);
+    float rP = (0.02 + 0.05 * r3) * mh + u_frRound * 0.3 * mh;
+    float sdP = frBox(p, hp, rP) + frFbm(p / (T * 0.5) + seed) * T * 0.03 * (0.3 + rough);
     cov = 1.0 - smoothstep(-aa, aa, sdP);
     float sdB = frBox(p, hp + bk, rP + bk) + (frFbm(p / (T * 0.8) + seed * 1.3) - 0.5) * T * 0.18 * (0.3 + rough);
     float blk = 1.0 - smoothstep(-aa, aa, sdB);
-    vec3 cream = col * (0.96 + 0.04 * frN(p / max(T * 0.1, 1.0) + seed));
-    fc = mix(cream * (1.0 - shadow * 0.5), vec3(0.03, 0.025, 0.02), blk);
-    float xo = -(p.x + hp.x);
-    float per = hp.y * 0.46;
-    float ph = fract((p.y + hp.y) / per + 0.3 * frN(vec2(seed, 1.0)));
-    float pat = smoothstep(0.08, 0.2, ph) * (1.0 - smoothstep(0.55, 0.7, ph));
-    float nn = 0.65 + 0.35 * frN(p / max(T * 0.15, 1.0) + seed);
-    float g = exp(-abs(xo + bk * 0.15) / (bk * 0.9)) * pat * nn;
-    vec3 orange = vec3(1.0, 0.30, 0.05);
-    float gO = g * smoothstep(-aa, aa, xo);
-    fc = mix(fc, orange, clamp(gO * 0.95, 0.0, 1.0) * blk);
-    float gI = g * (1.0 - smoothstep(-aa, aa, xo)) * 0.8;
+    fc = mix(col * (1.0 - shadow * 0.5), vec3(0.03, 0.025, 0.02), blk);
+    float per = hp.y * mix(0.3, 0.6, r4);
+    float gOutT = 0.0, gInT = 0.0;
+    for (int i = 0; i < 2; i++){
+      bool on = sideMode == 1 || (sideMode == 0 && i == 0) || (sideMode == 2 && i == 1);
+      if (!on) continue;
+      float xo = i == 0 ? -(p.x + hp.x) : (p.x - hp.x);
+      float ph = fract((p.y + hp.y) / per + 0.3 * frN(vec2(seed, 1.0 + float(i) * 5.0)) + float(i) * 0.37);
+      float pat = smoothstep(0.08, 0.2, ph) * (1.0 - smoothstep(0.55, 0.7, ph));
+      float nn = 0.65 + 0.35 * frN(p / max(T * 0.15, 1.0) + seed + float(i) * 3.0);
+      float g = exp(-abs(xo + bk * 0.15) / (bk * 0.9 + 1.0)) * pat * nn;
+      gOutT = max(gOutT, g * smoothstep(-aa, aa, xo));
+      gInT = max(gInT, g * (1.0 - smoothstep(-aa, aa, xo)) * 0.8);
+    }
+    fc = mix(fc, gc, clamp(gOutT * 0.95, 0.0, 1.0) * blk);
     float a1 = 0.4 * exp(-max(-sdP, 0.0) / max(T * 0.04, 1.0));
-    innerA = a1 + gI - a1 * gI; innerC = mix(vec3(0.02), orange, gI / (a1 + gI + 1e-4));
-  } else if (st == 11){                                   // Tira 35 mm: fotograma entre dos bandas con perforaciones y cifras naranjas
+    float A = 0.0; vec3 C = vec3(0.0);
+    frOver(A, C, a1, vec3(0.02));
+    frOver(A, C, gInT, gc);
+    if (r5 > 0.45){
+      vec2 cc = vec2(r5 > 0.72 ? 1.0 : -1.0, r5 > 0.58 && r5 < 0.86 ? 1.0 : -1.0) * hp;
+      float lk = 0.6 * exp(-pow(length(p - cc) / (mh * 0.5), 1.6));
+      frOver(A, C, lk, lc);
+    }
+    innerA = A; innerC = C;
+  } else if (st == 9){                                    // Tira 35 mm: fotograma entre dos bandas con perforaciones y el texto de una marca de película
     bool pt = uOut.y > uOut.x;
     vec2 pq = pt ? p.yx : p, hq = pt ? hp.yx : hp, Cq = (pt ? uOut.yx : uOut) * 0.5;
-    float rP = 0.012 * mh + u_frRound * 0.3 * mh;
+    float s0 = frHv(seed, 1.0), s1 = frHv(seed, 2.0), s2 = frHv(seed, 3.0), s3 = frHv(seed, 4.0), s4 = frHv(seed, 5.0);
+    float rP = (0.004 + 0.03 * s0) * mh + u_frRound * 0.3 * mh;
     sd = frBox(p, hp, rP); cov = 1.0 - smoothstep(-aa, aa, sd);
     float band = min(Cq.y - hq.y, T * 1.9);
-    fc = col * (1.0 + 0.04 * (frN(dO / max(T * 0.05, 0.8) + seed) - 0.5));
-    float pitch = band * 1.12;
+    fc = col;
+    float pitch = band * mix(1.0, 1.28, s1);
     float k = floor(pq.x / pitch + 0.5), lx = pq.x - k * pitch;
     float ly = abs(pq.y) - (hq.y + band * 0.42);
-    float hole = frBox(vec2(lx, ly), vec2(pitch * 0.30, band * 0.19), band * 0.07);
+    float hole = frBox(vec2(lx, ly), vec2(pitch * mix(0.24, 0.34, s2), band * mix(0.17, 0.22, s2)), band * mix(0.03, 0.12, s3));
     float inBandZ = step(hq.y, abs(pq.y));
     fc = mix(fc, vec3(0.96, 0.94, 0.9) * 0.92, (1.0 - smoothstep(-aa, aa, hole)) * inBandZ);
-    float th = band * 0.15, yl = hq.y + band * 0.78;
-    float txt = frText(vec2(pq.x + hq.x * 0.9, abs(pq.y) - yl), th, aa, seed + (pq.y < 0.0 ? 5.0 : 0.0));
-    fc = mix(fc, vec3(1.0, 0.56, 0.12) * 0.92, txt * inBandZ * step(abs(pq.x), hq.x * 0.92) * 0.9);
+    bool mir = s4 > 0.5, sw = frHv(seed, 6.0) > 0.5;
+    float h = band * 0.15, yl = hq.y + band * 0.80;
+    float run = mir ? (hq.x * 0.9 - pq.x) : (pq.x + hq.x * 0.9);
+    float top = frTxt(sw ? 1 : 0, vec2(run, abs(pq.y) - yl), h);
+    float bot = frTxt(sw ? 0 : 1, vec2(run, abs(pq.y) - yl), h);
+    float txt = pq.y > 0.0 ? top : bot;
+    fc = mix(fc, uFrTc, txt * inBandZ * step(abs(pq.x), hq.x * 0.96) * 0.92);
     innerA = 0.35 * exp(-max(-sd, 0.0) / max(T * 0.03, 1.0)); innerC = vec3(0.03, 0.02, 0.01);
   } else {
     fc *= 1.0 - shadow;
@@ -3557,7 +3550,7 @@ ${hslCalls}
   outColor = vec4(resC, 1.0);
 }`;
 
-const UNIFORM_NAMES = ['uFrEdge','uFrMask','uTex','uRes','uTexSize','uMv','uBypass','uHslAny','uOut','uRefLong','uZoom','uCenter','uDust','uGrain','uDz','uDzGrain','uDzG','uGrainTile','uGrainLod','uGrainGain','uGrainEnc','uImg','uCap','uLut','uLutAmt','uCurve','uCurveOn','uNL','uLA','uLB','uLC','uLD','uL0','uL1','uL2','uL3','uOff','uShowAll','uMask','uMaskOn','uSkinGain','uSkinReg','uSkinView', ...ALL.map(p => 'u_' + p[0])];
+const UNIFORM_NAMES = ['uFrEdge','uFrMask','uFrTex','uFrTw','uFrTc','uTex','uRes','uTexSize','uMv','uBypass','uHslAny','uOut','uRefLong','uZoom','uCenter','uDust','uGrain','uDz','uDzGrain','uDzG','uGrainTile','uGrainLod','uGrainGain','uGrainEnc','uImg','uCap','uLut','uLutAmt','uCurve','uCurveOn','uNL','uLA','uLB','uLC','uLD','uL0','uL1','uL2','uL3','uOff','uShowAll','uMask','uMaskOn','uSkinGain','uSkinReg','uSkinView', ...ALL.map(p => 'u_' + p[0])];
 function buildProgStart(g, withDz){
   const mk = (type, s) => { const sh = g.createShader(type); g.shaderSource(sh, s); g.compileShader(sh); return sh; };
   const pr = g.createProgram();
@@ -4337,6 +4330,82 @@ function ensureLut(id){
   return (lutTex[id] = t);
 }
 
+/* ---------- Marcos: datos de la foto y texto de borde de película ---------- */
+let frMeta = null, frTexObj = null, frTexKey = '', frTexTw = [1, 1, 1, 1], frTexTc = [1, 0.6, 0.15];
+const FR_STOCKS = [['KODAK PORTRA 400', [1, 0.62, 0.15]], ['KODAK GOLD 200', [1, 0.78, 0.15]], ['KODAK EKTAR 100', [1, 0.6, 0.2]], ['FUJI SUPERIA 400', [0.55, 0.92, 0.4]],
+  ['CINESTILL 800T', [1, 0.5, 0.2]], ['ILFORD HP5 PLUS 400', [0.95, 0.95, 0.9]], ['KODAK TRI-X 400', [1, 0.85, 0.3]], ['ILFORD DELTA 100', [0.95, 0.95, 0.9]],
+  ['AGFA VISTA 200', [1, 0.55, 0.15]], ['KODAK T-MAX 400', [1, 0.85, 0.3]], ['FUJICOLOR C200', [0.5, 0.9, 0.45]], ['LOMOGRAPHY 400', [1, 0.7, 0.3]]];
+async function frReadMeta(file) {
+  const m = { name: (file && file.name ? file.name : 'FOTO').replace(/\.[^.]+$/, ''), t: (file && file.lastModified) || Date.now(), make: '', model: '', iso: 0, exp: 0, fn: 0, fl: 0, dt: '' };
+  frMeta = m; frTexKey = '';
+  try {
+    const u8 = new Uint8Array(await file.slice(0, 4 << 20).arrayBuffer());
+    let base = -1;
+    if (u8[0] === 0xFF && u8[1] === 0xD8) {
+      let p = 2;
+      while (p + 10 < u8.length && u8[p] === 0xFF) {
+        const mk = u8[p + 1], len = (u8[p + 2] << 8) | u8[p + 3];
+        if (mk === 0xE1 && u8[p + 4] === 0x45 && u8[p + 5] === 0x78 && u8[p + 6] === 0x69 && u8[p + 7] === 0x66) { base = p + 10; break; }
+        p += 2 + len;
+      }
+    } else if ((u8[0] === 0x49 && u8[1] === 0x49) || (u8[0] === 0x4D && u8[1] === 0x4D)) base = 0;
+    if (base >= 0) {
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), le = u8[base] === 0x49;
+      const g16 = o => dv.getUint16(base + o, le), g32 = o => dv.getUint32(base + o, le);
+      const SZ = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
+      const str = (vo, cnt) => { let s = ''; for (let k = 0; k < cnt; k++) { const c = u8[base + vo + k]; if (!c) break; s += String.fromCharCode(c); } return s.trim(); };
+      const rat = vo => g32(vo) / Math.max(1, g32(vo + 4));
+      const walk = (off, fn) => { const n = g16(off); for (let i = 0; i < n && i < 200; i++) { const e = off + 2 + i * 12, tag = g16(e), type = g16(e + 2), cnt = g32(e + 4), size = (SZ[type] || 1) * cnt; fn(tag, cnt, size > 4 ? g32(e + 8) : e + 8, e + 8); } };
+      let exifOff = 0;
+      walk(g32(4), (tag, cnt, vo, ve) => { if (tag === 0x010F) m.make = str(vo, cnt); else if (tag === 0x0110) m.model = str(vo, cnt); else if (tag === 0x0132 && !m.dt) m.dt = str(vo, cnt); else if (tag === 0x8769) exifOff = g32(ve); });
+      if (exifOff) walk(exifOff, (tag, cnt, vo, ve) => { if (tag === 0x829A) m.exp = rat(vo); else if (tag === 0x829D) m.fn = rat(vo); else if (tag === 0x8827) m.iso = g16(ve); else if (tag === 0x9003) m.dt = str(vo, cnt); else if (tag === 0x920A) m.fl = rat(vo); });
+    }
+  } catch (err) { /* sin datos: se usa el nombre del archivo */ }
+  frTexKey = ''; if (typeof requestDraw === 'function') requestDraw();
+}
+function frInfoLine() {
+  const m = frMeta || { name: 'FOTO', t: Date.now(), make: '', model: '', iso: 0, exp: 0, fn: 0, fl: 0, dt: '' }, parts = [];
+  const cam = ((m.make && m.model && m.model.toUpperCase().indexOf(m.make.toUpperCase()) !== 0 ? m.make + ' ' : '') + (m.model || '')).trim();
+  if (cam) parts.push(cam);
+  if (m.iso) parts.push('ISO ' + m.iso);
+  if (m.exp) parts.push(m.exp >= 1 ? m.exp.toFixed(m.exp >= 10 ? 0 : 1) + 'S' : '1/' + Math.round(1 / m.exp));
+  if (m.fn) parts.push('F' + m.fn.toFixed(1).replace(/\.0$/, ''));
+  if (m.fl) parts.push(m.fl.toFixed(m.fl < 10 ? 1 : 0).replace(/\.0$/, '') + 'MM');
+  parts.push(m.dt ? m.dt.replace(/^(\d{4}):(\d\d):(\d\d).*/, '$1.$2.$3') : new Date(m.t).toISOString().slice(0, 10).replace(/-/g, '.'));
+  if (parts.length < 3) parts.unshift(m.name);
+  return parts.join('   ').toUpperCase();
+}
+function frTextEnsure(e) {
+  const st = Math.round(e.frStyle);
+  if (st !== 7 && st !== 9 && frTexObj) return;
+  const seed = Math.round(e.frSeed), info = frInfoLine(), key = seed + '|' + info;
+  if (key === frTexKey && frTexObj) return;
+  frTexKey = key;
+  const stock = FR_STOCKS[Math.floor((((seed * 2654435761) >>> 0) / 4294967296) * FR_STOCKS.length) % FR_STOCKS.length];
+  const c2 = document.createElement('canvas'); c2.width = 4096; c2.height = 256;
+  const c = c2.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, 4096, 256); c.fillStyle = '#fff'; c.textBaseline = 'alphabetic';
+  c.font = '600 62px "Courier New", "DejaVu Sans Mono", monospace'; try { c.letterSpacing = '3px'; } catch (er) { }
+  const fill = (row, mk) => { let t = '', n = 3 + (seed % 40); while (c.measureText(t).width < 4200) { t += mk(n++); } c.fillText(t, 0, row * 64 + 50); return 4096; };
+  const w0 = fill(0, n => stock[0] + '   ▸ ' + n + '   ▸ ' + n + 'A   ');
+  const w1 = fill(1, n => '▸ ' + n + '    ' + n + 'A    ');
+  c.fillText(info, 0, 2 * 64 + 50); const w2 = Math.min(4096, c.measureText(info).width);
+  frTexTw = [w0, w1, w2, 1]; frTexTc = stock[1];
+  if (!frTexObj) frTexObj = gl.createTexture();
+  const fy = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+  gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, frTexObj);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c2); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, fy); gl.activeTexture(gl.TEXTURE0);
+}
+function frBindText(e) {
+  if (!(e.frStyle > 0.5) || !loc.uFrTex) return;
+  frTextEnsure(e);
+  gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, frTexObj); gl.uniform1i(loc.uFrTex, 14);
+  gl.uniform4f(loc.uFrTw, frTexTw[0], frTexTw[1], frTexTw[2], frTexTw[3]); gl.uniform3f(loc.uFrTc, frTexTc[0], frTexTc[1], frTexTc[2]);
+  gl.activeTexture(gl.TEXTURE0);
+}
 function draw(full){
   queued = false;
   if (!hasImage || !curGeom || !viewG) return;
@@ -4374,7 +4443,7 @@ function draw(full){
   gl.uniform1f(loc.uHslAny, any);
   for (const p of ALL) gl.uniform1f(loc['u_' + p[0]], e[p[0]]);
   if (full !== true && (editCrop || brushOn)) gl.uniform1f(loc.u_frStyle, 0);
-  gl.uniform1f(loc.uFrMask, window.__frMask ? 1 : 0); gl.uniform1f(loc.uFrEdge, full === true ? 0 : 1);
+  gl.uniform1f(loc.uFrMask, window.__frMask ? 1 : 0); gl.uniform1f(loc.uFrEdge, full === true ? 0 : 1); frBindText(e);
   gl.uniform4f(loc.uImg, imgStats[0], imgStats[1], imgStats[2], imgStats[3]);
   gl.uniform1f(loc.uSkinGain, (maskObj && maskObj.anyS) ? 1 : (imgStats[4] === undefined ? 1 : imgStats[4]));
   gl.uniform1f(loc.uSkinReg, (maskObj && maskObj.anyS) ? 1 : 0);
@@ -4814,6 +4883,7 @@ function sniffImageKind(u){
   return null;
 }
 async function loadFileCore(file){
+  try { frReadMeta(file); } catch (er) { }
   if (!file) return;
   const D = RAWDIAG = { at: new Date(), name: file.name || '', mime: file.type || '', bytes: file.size || 0, head: '', origin: window.__diagOrigin || 'selector de archivos', route: '', fake: '', dng: null, lib: null, up: null, dngRes: null, error: '' };
   window.__diagOrigin = '';
@@ -5170,8 +5240,8 @@ FX_GROUPS.forEach(([name, open, items]) => {
 });
 /* Marco */
 const FR_IDS = ['frStyle', 'frThick', 'frHue', 'frSat', 'frLum', 'frRound', 'frShadow', 'frRough', 'frSeed'];
-const FR_STYLES = ['Sin marco', 'Liso', 'Polaroid', 'Paspartú', 'Instax', 'Washi', 'Píxeles', 'Tinta', 'Niebla', 'Escáner', 'Película 35', 'Tira 35 mm'];
-const FR_SUGG = [[40, 0, 1], [40, 0, 1], [45, 0.30, 0.94], [40, 0.22, 0.93], [40, 0, 0.97], [38, 0.35, 0.90], [40, 0, 0], [40, 0, 0], [40, 0, 0.82], [40, 0, 1], [45, 0.30, 0.93], [40, 0, 0]];      // color que sugiere cada estilo (tono, intensidad, brillo)
+const FR_STYLES = ['Sin marco', 'Liso', 'Polaroid', 'Paspartú', 'Instax', 'Washi', 'Tinta', 'Escáner', 'Película 35', 'Tira 35 mm'];
+const FR_SUGG = [[40, 0, 1], [40, 0, 1], [45, 0.30, 0.94], [40, 0.22, 0.93], [40, 0, 0.97], [38, 0.35, 0.90], [40, 0, 0], [40, 0, 1], [45, 0.30, 0.93], [40, 0, 0]];      // color que sugiere cada estilo (tono, intensidad, brillo)
 const FR_COLORS = [['Blanco', [40, 0, 1]], ['Negro', [40, 0, 0]], ['Crema', [45, 0.30, 0.94]]];
 (function buildFrame(){
   const pan = P('frame');
@@ -5189,13 +5259,14 @@ const FR_COLORS = [['Blanco', [40, 0, 1]], ['Negro', [40, 0, 0]], ['Crema', [45,
     const prev = Math.round(getE('frStyle'));
     if (i > 0 && (prev === 0 || sameCol(colOf(), FR_SUGG[prev]))) setCol(FR_SUGG[i]);      // solo cambia el color si no lo habías tocado
     setE('frStyle', i);
+    if (i >= 6) setE('frSeed', 1 + Math.floor(Math.random() * 9999));      // Tinta, Escáner, Película y Tira: cada vez sale una variación distinta
   });
   UI_GROUPS[UI_GROUPS.length - 1].ids = ['frStyle', 'frThick'];
   const dC = addGroup(pan, 'Color', false, [['frHue', 'Tono'], ['frSat', 'Intensidad'], ['frLum', 'Brillo']]);
   mkPills(dC, 'Color del marco', FR_COLORS.map(c => c[0]), i => sameCol(colOf(), FR_COLORS[i][1]), i => { setCol(FR_COLORS[i][1]); if (Math.round(getE('frStyle')) === 0) setE('frStyle', 1); });
   addGroup(pan, 'Forma', false, [['frRound', 'Esquinas'], ['frShadow', 'Sombra']]);
-  const dB = addGroup(pan, 'Borde', false, [['frRough', 'Irregularidad']]);
-  addSeedRow(dB, 'frSeed');
+  const dB = addGroup(pan, 'Variación', false, [['frRough', 'Irregularidad']]);
+  addSeedRow(dB, 'frSeed'); dB.querySelector('.seedrow span').textContent = 'Variación';
 })();
 TAB_ACT.frame = { icon: 'i-reset', label: 'Restablecer', fn: () => resetIds(FR_IDS) };
 const resetIds = ids => { ids.forEach(id => { vals[id] = DEF[id]; }); if (ids.some(id => GRAIN_IDS.includes(id))) { clearGallery(); fGrain = 1; } refreshers.forEach(f => f()); requestDraw(); };
@@ -6533,7 +6604,7 @@ function groupsMode(dock){      // en la barra los grupos van abiertos (cada chi
 /* Piezas de la barra: iconos de los efectos, parejas de deslizadores (una sola herramienta con dos deslizadores) y grupos de los chips */
 const PAIRS = [['temp', 'tint', 'Balance de blancos'], ['skin', 'skinRange', 'Tono de piel'] ];          // Tono dividido ya no usa parejas: es una sola herramienta con zonas (más abajo)
 (function decorateDock(){
-  const FXI = { 'Flash': 't-flash', 'Resplandor': 't-glow', 'Dreamy': 't-dream', 'Halación': 't-hal', 'Fuga de luz': 't-leak', 'Polvo y arañazos': 't-dust', 'Aberración cromática': 't-aber', 'Estilo': 't-size', 'Color': 't-hue', 'Forma': 't-soft', 'Borde': 't-rough' };
+  const FXI = { 'Flash': 't-flash', 'Resplandor': 't-glow', 'Dreamy': 't-dream', 'Halación': 't-hal', 'Fuga de luz': 't-leak', 'Polvo y arañazos': 't-dust', 'Aberración cromática': 't-aber', 'Estilo': 't-size', 'Color': 't-hue', 'Forma': 't-soft', 'Variación': 't-rough' };
   document.querySelectorAll('#tab-fx details.grp > summary, #tab-frame details.grp > summary').forEach(s => {
     const n = (s.firstChild && s.firstChild.textContent || '').trim(); s.dataset.n = n;
     s.insertAdjacentHTML('afterbegin', '<svg class="ic tic"><use href="#' + (FXI[n] || 't-dial') + '"/></svg>');
