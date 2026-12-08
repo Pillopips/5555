@@ -2967,6 +2967,7 @@ vec3 frMargins(int st, float T, bool pt){
   vec3 m = vec3(1.0);
   if (st == 2) m = vec3(0.85, 0.85, 2.89); else if (st == 3) m = vec3(1.7); else if (st == 4) m = vec3(1.1, 1.1, 3.6);
   else if (st == 5) m = vec3(1.3);
+  else if (st == 6) m = vec3(1.25);
   else if (st == 7) m = vec3(1.0, 1.0, 1.9);
   else if (st == 9) m = pt ? vec3(1.9, 0.35, 0.35) : vec3(0.35, 1.9, 1.9);
   return m * T;
@@ -3030,24 +3031,27 @@ vec4 frameLayer(vec2 dO, vec2 cen, vec2 hp, float T, int st){
       frOver(tA, tC, inT * 0.80, tc);
     }
     fc = mix(fc, tC, tA); innerA = tA; innerC = tC;
-  } else if (st == 6){                                    // Tinta: cuatro pinceladas a mano alrededor de la foto, distintas según la variación
-    float Wm = mix(0.6, 1.8, frHv(seed, 1.0)), dry = mix(0.25, 0.95, frHv(seed, 2.0)), ov = mix(0.3, 2.4, frHv(seed, 3.0));
-    float W = T * 0.27 * Wm * (0.6 + 0.8 * rough);
-    float ink = 0.0;
-    for (int i = 0; i < 4; i++){
-      bool hor = i < 2; float sg = (i == 0 || i == 3) ? 1.0 : -1.0, fi = float(i);
-      float L = (hor ? hp.x : hp.y) + W * ov * (0.6 + 0.8 * frHv(seed, 10.0 + fi));
-      float off = (hor ? hp.y : hp.x) + W * 0.55;
-      float shf = (frHv(seed, 20.0 + fi) - 0.5) * W * 1.4;
-      vec2 q = hor ? vec2(p.x - shf, p.y - sg * off) : vec2(p.y - shf, p.x - sg * off);
-      float an = (frHv(seed, 30.0 + fi) - 0.5) * 0.04;
-      q = vec2(cos(an) * q.x + sin(an) * q.y, -sin(an) * q.x + cos(an) * q.y);
-      ink = max(ink, frStroke(q, L, W, seed + fi * 5.3, dry, aa));
-    }
-    bool lightInk = dot(col, vec3(0.3, 0.6, 0.1)) > 0.6;
-    vec3 paper = lightInk ? vec3(0.07) : vec3(0.97);
-    fc = mix(paper * (1.0 - shadow * 0.7), col, ink);
-    innerA = ink; innerC = col;
+  } else if (st == 6){                                    // Tinta: borde negro a mano (portanegativos limado), contorno orgánico, esquinas redondas y salpicaduras sobre el papel
+    float v0 = frHv(seed, 1.0), v1 = frHv(seed, 2.0), v2 = frHv(seed, 3.0), v3 = frHv(seed, 4.0), v4 = frHv(seed, 5.0);
+    float bk = T * mix(0.45, 0.95, v0) * (0.7 + 0.6 * u_frThick * 0.0 + 0.0);
+    float rP = (0.004 + 0.03 * v3) * mh + u_frRound * 0.3 * mh;
+    float sdP = frBox(p, hp, rP) + (frFbm(p / (T * 0.7) + seed) * 0.65 + frN(p / (T * 0.1) + seed) * 0.35) * T * 0.05 * (0.4 + rough * 1.5);
+    cov = 1.0 - smoothstep(-aa, aa, sdP);
+    float wv = (frFbm(p / (T * mix(1.2, 3.0, v1)) + seed * 1.1 + 3.0) - 0.5) * bk * mix(0.5, 1.3, v2) * (0.5 + rough);
+    float rO = bk * mix(0.8, 2.4, v4) + rP;
+    float sdB = frBox(p, hp + bk, rO) - wv + (frN(p / (T * 0.06) + seed + 9.0) - 0.5) * T * 0.05 * (0.3 + rough) ;
+    float blk = 1.0 - smoothstep(-aa, aa, sdB);
+    float cell = max(T * 0.07, 1.5);
+    vec2 cp = floor(dO / cell);
+    float sp = hash12(cp + seed * 0.37);
+    float near = exp(-max(sdB, 0.0) / (T * 0.22));
+    float dotR = smoothstep(0.82 - 0.2 * rough, 0.97, sp) * near * step(0.0, sdB);
+    vec2 cf = fract(dO / cell) - 0.5;
+    float spl = dotR * (1.0 - smoothstep(0.25, 0.5, length(cf) / (0.5 + 0.4 * hash12(cp + 7.0))));
+    blk = max(blk, spl);
+    vec3 paper = col;
+    fc = mix(paper * (1.0 - shadow * 0.6), vec3(0.03, 0.028, 0.026), blk);
+    innerA = 0.0 + 0.45 * exp(-max(-sdP, 0.0) / max(T * 0.05, 1.0)); innerC = vec3(0.02);
   } else if (st == 7){                                    // Escáner: escaneo de negativo, borde negro irregular de portanegativos y, si toca, datos reales de la foto
     float v0 = frHv(seed, 1.0), v1 = frHv(seed, 2.0), v2 = frHv(seed, 3.0), v3 = frHv(seed, 4.0), v4 = frHv(seed, 5.0);
     int tm = v2 < 0.22 ? 0 : (v2 < 0.50 ? 1 : (v2 < 0.78 ? 2 : 3));         // 0 nada, 1 marca, 2 datos, 3 ambos
@@ -4361,6 +4365,7 @@ async function frReadMeta(file) {
       if (exifOff) walk(exifOff, (tag, cnt, vo, ve) => { if (tag === 0x829A) m.exp = rat(vo); else if (tag === 0x829D) m.fn = rat(vo); else if (tag === 0x8827) m.iso = g16(ve); else if (tag === 0x9003) m.dt = str(vo, cnt); else if (tag === 0x920A) m.fl = rat(vo); });
     }
   } catch (err) { /* sin datos: se usa el nombre del archivo */ }
+  if (!(m.exp >= 1 / 20000 && m.exp < 3600)) m.exp = 0; if (!(m.fn >= 0.7 && m.fn <= 64)) m.fn = 0; if (!(m.fl >= 1 && m.fl <= 2000)) m.fl = 0; if (!(m.iso >= 6 && m.iso <= 3200000)) m.iso = 0;
   frTexKey = ''; if (typeof requestDraw === 'function') requestDraw();
 }
 function frInfoLine() {
@@ -4385,9 +4390,13 @@ function frTextEnsure(e) {
   const c2 = document.createElement('canvas'); c2.width = 4096; c2.height = 256;
   const c = c2.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, 4096, 256); c.fillStyle = '#fff'; c.textBaseline = 'alphabetic';
   c.font = '600 62px "Courier New", "DejaVu Sans Mono", monospace'; try { c.letterSpacing = '3px'; } catch (er) { }
-  const fill = (row, mk) => { let t = '', n = 3 + (seed % 40); while (c.measureText(t).width < 4200) { t += mk(n++); } c.fillText(t, 0, row * 64 + 50); return 4096; };
-  const w0 = fill(0, n => stock[0] + '   ▸ ' + n + '   ▸ ' + n + 'A   ');
-  const w1 = fill(1, n => '▸ ' + n + '    ' + n + 'A    ');
+  const mm = frMeta || {}, dg = (mm.name || '').match(/(\d+)(?!.*\d)/), base = dg ? parseInt(dg[1], 10) : 1 + (seed % 36);
+  const dat = []; if (mm.iso) dat.push('ISO ' + mm.iso); if (mm.fn) dat.push('F' + mm.fn.toFixed(1).replace(/\.0$/, '')); if (mm.exp) dat.push(mm.exp >= 1 ? mm.exp.toFixed(1) + 'S' : '1/' + Math.round(1 / mm.exp)); if (mm.fl) dat.push(mm.fl.toFixed(mm.fl < 10 ? 1 : 0).replace(/\.0$/, '') + 'MM');
+  const dtx = info.split('   ').pop(); if (!dat.length) dat.push(dtx);
+  const unit = '\u25B8 ' + dat.join('  \u25B8 ') + '    ';
+  const fill = (row, mk) => { let t = '', n = 0; while (c.measureText(t).width < 4200) { t += mk(n++); } c.fillText(t, 0, row * 64 + 50); return 4096; };
+  const w0 = fill(0, n => stock[0] + '   \u25B8 ' + (base + n) + '   \u25B8 ' + (base + n) + 'A   ');
+  const w1 = fill(1, n => unit + (base + n) + '    ');
   c.fillText(info, 0, 2 * 64 + 50); const w2 = Math.min(4096, c.measureText(info).width);
   frTexTw = [w0, w1, w2, 1]; frTexTc = stock[1];
   if (!frTexObj) frTexObj = gl.createTexture();
@@ -5241,7 +5250,7 @@ FX_GROUPS.forEach(([name, open, items]) => {
 /* Marco */
 const FR_IDS = ['frStyle', 'frThick', 'frHue', 'frSat', 'frLum', 'frRound', 'frShadow', 'frRough', 'frSeed'];
 const FR_STYLES = ['Sin marco', 'Liso', 'Polaroid', 'Paspartú', 'Instax', 'Washi', 'Tinta', 'Escáner', 'Película 35', 'Tira 35 mm'];
-const FR_SUGG = [[40, 0, 1], [40, 0, 1], [45, 0.30, 0.94], [40, 0.22, 0.93], [40, 0, 0.97], [38, 0.35, 0.90], [40, 0, 0], [40, 0, 1], [45, 0.30, 0.93], [40, 0, 0]];      // color que sugiere cada estilo (tono, intensidad, brillo)
+const FR_SUGG = [[40, 0, 1], [40, 0, 1], [45, 0.30, 0.94], [40, 0.22, 0.93], [40, 0, 0.97], [38, 0.35, 0.90], [40, 0, 1], [40, 0, 1], [45, 0.30, 0.93], [40, 0, 0]];      // color que sugiere cada estilo (tono, intensidad, brillo)
 const FR_COLORS = [['Blanco', [40, 0, 1]], ['Negro', [40, 0, 0]], ['Crema', [45, 0.30, 0.94]]];
 (function buildFrame(){
   const pan = P('frame');
