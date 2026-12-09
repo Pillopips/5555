@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.08-hdr28">
+<meta name="app-version" content="2026.12.09-hdr29">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -261,6 +261,7 @@
   @media (max-width:860px), (max-height:500px) and (orientation:landscape){
     #app{--navh:52px;--crowh:42px;--stripH:94px;--tilew:72px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"bar" "stage" "side" "rail"}
     #app.t-curves{--stripH:198px}
+    #app.t-hist{--stripH:min(300px,40dvh)}
 
     /* barra superior */
     #bar{height:calc(46px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(6px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));gap:0;background:var(--bg);border-bottom:0}
@@ -305,6 +306,9 @@
     #pbody{flex:none;height:var(--stripH);min-width:0;padding:0;overflow:hidden}
     #pbody>section.on{display:flex;align-items:center;gap:8px;height:100%;padding:0 18px 0 14px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;touch-action:pan-x;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 8px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 8px,#000 calc(100% - 22px),transparent)}
     #pbody>section.on::-webkit-scrollbar{display:none}
+
+    /* historial: lista vertical de lo que se ha tocado (como la lista de ajustes de VSCO) */
+    #app #pbody>#tab-hist.on{display:block;height:100%;padding:0 18px calc(6px + env(safe-area-inset-bottom)) 18px;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;-webkit-mask-image:none;mask-image:none}
 
     /* grupos: cada chip de «Ajustes» enseña un grupo; en Efectos cada efecto es una pieza */
     #pbody details.grp{flex:none;display:block;border:0}
@@ -483,6 +487,7 @@
   @media (max-height:500px) and (orientation:landscape){
     #app{--navh:48px;--crowh:36px;--stripH:84px;--tilew:64px;grid-template-columns:56px minmax(0,1fr);grid-template-rows:42px minmax(0,1fr) auto;grid-template-areas:"bar bar" "rail stage" "rail side";padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
     #app.t-curves{--stripH:150px}
+    #app.t-hist{--stripH:132px}
     #bar{height:42px;padding:0 6px 0 4px}
     #bar .btn{height:40px;min-width:40px}
     #rail{flex-direction:column;justify-content:flex-start;gap:0;height:auto;padding:4px 4px env(safe-area-inset-bottom);overflow-x:hidden;overflow-y:auto}
@@ -591,16 +596,14 @@
   #lib.pick #libMenuBtn,#lib.pick #libBack,#lib.pick #libAdd,#lib.pick #libRawBtn{display:none}
   #lib.pick #libSelX,#lib.pick #libSelAll{display:inline-flex}
   #lib.pick #libSelN{display:block}
-  #lib.pick #libBar{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:26px max(20px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(0deg,#000 62%,rgba(0,0,0,0))}
-  #libBarMsg{flex:1;min-width:0;color:var(--soft);font-size:13.5px;font-weight:550}
-  #libBar button:not(#libEditBtn){flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 20px;border-radius:999px;background:#2c2c30;color:var(--txt);font-size:15px;font-weight:650;box-shadow:0 6px 20px rgba(0,0,0,.45)}
-  #libBar button:not(#libEditBtn):active{background:#38383e}
+  #lib.pick #libBar{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;align-items:stretch;gap:0;padding:8px max(8px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));border-radius:22px 22px 0 0;background:#141416;border-top:1px solid rgba(255,255,255,.08)}
+  #libBarMsg{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);max-width:calc(100% - 32px);padding:8px 16px;border-radius:999px;background:rgba(40,40,44,.96);color:var(--soft);font-size:13.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #libBarMsg:empty{display:none}
+  #libBar button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:64px;padding:0 2px;border-radius:12px;background:none;color:var(--txt);font-size:12px;font-weight:550;letter-spacing:0;box-shadow:none}
+  #libBar button:active{background:var(--raise)}
   #libBar button:disabled{opacity:.4}
-  #libBar button .ic{width:22px;height:22px;stroke-width:1.6}
-  #libEditBtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;padding:0;border-radius:50%;background:var(--acc);color:var(--onacc);box-shadow:0 8px 26px rgba(0,0,0,.6)}
-  #libEditBtn:active{background:#d4d4d8;transform:scale(.97)}
-  #libEditBtn:disabled{background:#2c2c31;color:#fff}
-  #libEditBtn .ic{width:28px;height:28px;stroke-width:1.5}
+  #libBar button .ic{width:26px;height:26px;stroke-width:1.5}
+  #libBar button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #libBar #libDelBtn.arm{background:var(--warnbg);color:var(--warn)}
   #lib.work{pointer-events:none}
   #lib.work #libBar button,#lib.work #libSelAll,#lib.work #libSelX{opacity:.4}
@@ -618,14 +621,21 @@
   #libLookList .lk .ic{flex:none;width:20px;height:20px;color:var(--soft)}
   #libLookList .lk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #libLooksNone{margin:6px 2px 0;color:var(--mut);font-size:14px;line-height:1.55}
+  .hrow{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 4px;border-bottom:1px solid var(--line);color:var(--txt);text-align:left}
+  .hrow .hic{flex:none;width:24px;height:24px;color:var(--soft);stroke-width:1.5}
+  .hrow .hn{flex:1;min-width:0;font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hrow .hv{flex:none;font-size:15px;font-variant-numeric:tabular-nums;color:var(--txt)}
+  .hrow .hx{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;margin-right:-6px;border-radius:50%;color:var(--mut)}
+  .hrow .hx .ic{width:16px;height:16px;stroke-width:2}
+  .hrow .hx:active{background:var(--raise)}
+  button.hrow:active{background:var(--raise)}
+  #histEmpty{margin:18px 4px;color:var(--mut);font-size:14px;line-height:1.55}
   #lib.android #libAdd{bottom:calc(24px + 64px + 14px + env(safe-area-inset-bottom))}
   #lib.android #libScroll{padding-bottom:calc(196px + env(safe-area-inset-bottom))}
   #lib.android #libToast{bottom:calc(182px + env(safe-area-inset-bottom))}
   #lib.pick #libToast{bottom:calc(110px + env(safe-area-inset-bottom))}
   .lc-open{-webkit-tap-highlight-color:transparent}
   /* barra de selección en pantallas estrechas */
-  @media (max-width:400px){#libBar{gap:8px}#libBar button:not(#libEditBtn){padding:0 14px;gap:6px;font-size:14px}}
-  @media (max-width:340px){#libBar button:not(#libEditBtn):not(.arm){width:52px;padding:0}#libBar #libLookBtn span,#libBar #libDelBtn:not(.arm) span{display:none}}
   @media (max-height:500px){#lib.android #libAdd{bottom:calc(24px + env(safe-area-inset-bottom));right:calc(max(20px,env(safe-area-inset-right)) + 64px + 14px)}#lib.android #libScroll{padding-bottom:calc(118px + env(safe-area-inset-bottom))}#lib.android #libToast{bottom:calc(104px + env(safe-area-inset-bottom))}#libEditBtn{width:54px;height:54px}#libBar button:not(#libEditBtn){height:46px}}
   /* vista previa a pantalla completa (mantener pulsada una foto) */
   #libPrev{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden;-webkit-touch-callout:none}
@@ -704,6 +714,7 @@
 <div id="boot" role="status" aria-live="polite"><i></i><span>Cargando…</span></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
   <symbol id="i-open" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M3.5 17.5l5-4.5 4 3.5 3-2.5 5 4"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4.5v4.2h4.2"/><path d="M12 8v4.4l3 1.8"/></symbol>
   <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
@@ -821,6 +832,7 @@
     <button class="rt" data-tab="layers" title="Capas: fotos, fugas de luz y polvo con opacidad y modos de mezcla"><svg class="ic"><use href="#i-layers"/></svg><span>Capas</span><i class="dot"></i></button>
     <button class="rt" data-tab="brush" title="Pincel: aclarar y oscurecer zonas"><svg class="ic"><use href="#i-brush"/></svg><span>Pincel</span><i class="dot"></i></button>
     <button class="rt" data-tab="crop" title="Recortar y enderezar"><svg class="ic"><use href="#i-crop"/></svg><span>Recortar</span><i class="dot"></i></button>
+    <button class="rt" data-tab="hist" title="Historial: todos los ajustes aplicados a la foto"><svg class="ic"><use href="#i-hist"/></svg><span>Historial</span><i class="dot"></i></button>
   </nav>
 
   <main id="stage">
@@ -863,6 +875,7 @@
       <section id="tab-layers"></section>
       <section id="tab-brush"></section>
       <section id="tab-crop"></section>
+      <section id="tab-hist"></section>
     </div>
     <div id="mfbar">
       <div class="mfl"><button class="mfb" id="mfCancel" aria-label="Cancelar los cambios de esta herramienta" title="Cancelar"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -894,9 +907,10 @@
   <button type="button" id="libRawBtn" hidden aria-label="Añadir fotos RAW u otros archivos" title="Añadir fotos RAW u otros archivos"><span>RAW</span></button>
   <div id="libBar" role="toolbar" aria-label="Acciones de la selección">
     <span id="libBarMsg" role="status" aria-live="polite"></span>
-    <button type="button" id="libLookBtn" disabled><svg class="ic"><use href="#i-filters"/></svg><span>Aplicar look</span></button>
-    <button type="button" id="libDelBtn" disabled><svg class="ic"><use href="#i-trash"/></svg><span>Eliminar</span></button>
-    <button type="button" id="libEditBtn" disabled aria-label="Editar" title="Editar la foto elegida"><svg class="ic"><use href="#i-adjust"/></svg></button>
+    <button type="button" id="libEditBtn" disabled title="Editar la foto elegida"><svg class="ic"><use href="#i-adjust"/></svg><span>Editar imagen</span></button>
+    <button type="button" id="libShareBtn" disabled title="Compartir las fotos elegidas, con sus ajustes"><svg class="ic"><use href="#i-export"/></svg><span>Compartir</span></button>
+    <button type="button" id="libLookBtn" disabled title="Aplicar un look guardado a las fotos elegidas"><svg class="ic"><use href="#i-filters"/></svg><span>Look</span></button>
+    <button type="button" id="libDelBtn" disabled title="Eliminar las fotos elegidas"><svg class="ic"><use href="#i-trash"/></svg><span>Eliminar</span></button>
   </div>
   <div id="libLooks" hidden>
     <div class="sheet" role="dialog" aria-label="Aplicar look">
@@ -3672,7 +3686,7 @@ const dprNow = () => window.devicePixelRatio || 1;
 const mqCoarse = matchMedia('(pointer:coarse)');
 function fitMargins(mg){
   try {
-    if (isDock()) return appEl.classList.contains('mf') ? [0, 6] : [Math.round(Math.min(56, stage.clientWidth * 0.11)), 14];
+    if (isDock()) return appEl.classList.contains('mf') ? [0, 6] : (typeof editCrop !== 'undefined' && editCrop) ? [Math.round(Math.min(56, stage.clientWidth * 0.11)), 14] : [0, 8];
   } catch (e) {}
   return [mg, mg];
 }
@@ -5154,7 +5168,7 @@ const plainSliders = (panel, ids) => { const w = document.createElement('div'); 
 
 /* Herramientas (columna izquierda) */
 let lastTab = 'adjust';
-const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', frame: 'Marco', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
+const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', frame: 'Marco', hist: 'Historial', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
 const TAB_ACT = {};                       // acción de cabecera de cada herramienta: { icon, label, fn }
 let curTab = 'filters';
 const pAct = document.getElementById('pAct');
@@ -5174,6 +5188,7 @@ function setTab(t){
   document.getElementById('pbody').scrollTop = 0;
   if (t === 'curves') drawCurveUI();
   if (t === 'dream' && typeof dzRender === 'function') dzRender();
+  if (t === 'hist') { P('hist').dataset.sig = ''; histRender(); }
   if (t === 'filters') ensureThumbs();
   else if (t === 'dream') setTimeout(ensureThumbs, 60);      // primero se pinta la pestaña; las miniaturas (y la primera compilación del shader de Dream) llegan justo después
   setEditCrop(t === 'crop');
@@ -6547,6 +6562,53 @@ document.getElementById('btnExport').onclick = async () => {
 };
 
 /* Indicadores de «editado» (herramientas y grupos) */
+/* ---------- Historial: lista de todo lo que se ha cambiado en la foto ---------- */
+const HIST_PRE = { 'Grano': 'Grano · ', 'Grano avanzado': 'Grano · ', 'Dream': 'Dream · ', 'Marco': 'Marco · ' };
+let HIST_META = null;
+function histMeta(){
+  if (HIST_META) return HIST_META; HIST_META = [];
+  GROUPS.forEach(g => g[2].forEach(p => { if (!NOMOD_IDS.has(p[0]) && !/^fr[A-Z]/.test(p[0])) HIST_META.push({ id: p[0], label: (HIST_PRE[g[0]] || '') + p[1], min: p[2] }); }));
+  HSLP.forEach(p => { const m = /^hsl([HSL])(\d)$/.exec(p[0]); if (m) HIST_META.push({ id: p[0], label: 'HSL · ' + BANDS[+m[2]][0] + ' ' + { H: 'tono', S: 'saturación', L: 'luminosidad' }[m[1]], min: -1 }); });
+  return HIST_META;
+}
+function histOpen(tab, id){
+  if (isDock()) { dockUser = true; setTab(tab); if (!sheetState) setSheet(1); const sl = id && document.querySelector('#tab-' + tab + ' .sl[data-id="' + id + '"]'); if (sl) openFocus(sl); }
+  else setTab(tab);
+}
+function histRender(){
+  const box = P('hist'); if (!box) return; const E = eff(), rows = [];
+  if (active) rows.push({ tab: 'filters', icon: 'i-filters', n: 'Filtro', v: active.name.replace(/^VSCO /, '') });
+  histMeta().forEach(m => {
+    const v = uiEff(m.id) ? E[m.id] : vals[m.id];
+    if (Math.abs(v - DEF[m.id]) <= 1e-6) return;
+    const sl = document.querySelector('#pbody .sl[data-id="' + m.id + '"]'), tab = sl ? sl.closest('section').id.replace('tab-', '') : 'adjust';
+    rows.push({ tab, id: m.id, icon: toolIcon(m.id, m.label), n: m.label, v: (FMT[m.id] || (x => autoFmt(m.min, x)))(v), reset: true });
+  });
+  if (!curvesAllId(curves)) rows.push({ tab: 'curves', icon: 'i-adjust', n: 'Curvas', v: '' });
+  if (typeof FR_STYLES !== 'undefined' && E.frStyle > 0.5) rows.push({ tab: 'frame', icon: 'i-frame', n: 'Marco', v: FR_STYLES[Math.round(E.frStyle)] || '', rid: 'frStyle', reset: true });
+  if (maskObj && maskObj.any) rows.push({ tab: 'brush', icon: 'i-brush', n: 'Pincel', v: '' });
+  if (layers.length) rows.push({ tab: 'layers', icon: 'i-layers', n: 'Capas', v: String(layers.length) });
+  if (geo.angle !== 0 || geo.aspect !== 'orig' || geo.rect || (geo.q % 4) !== 0 || geo.flip) rows.push({ tab: 'crop', icon: 'i-crop', n: 'Recorte', v: '' });
+  const sig = JSON.stringify(rows.map(r => [r.n, r.v]));
+  if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+  box.textContent = '';
+  if (!rows.length) { const p = document.createElement('p'); p.id = 'histEmpty'; p.textContent = 'Todavía no has cambiado ningún ajuste de esta foto.'; box.appendChild(p); return; }
+  rows.forEach(r => {
+    const row = document.createElement('div'); row.className = 'hrow';
+    const open = document.createElement('button'); open.type = 'button'; open.className = 'hrow'; open.style.cssText = 'border:0;flex:1;padding:0;min-width:0';
+    open.innerHTML = '<svg class="ic hic"><use href="#' + r.icon + '"/></svg><span class="hn"></span><span class="hv"></span>';
+    open.querySelector('.hn').textContent = r.n; open.querySelector('.hv').textContent = r.v;
+    open.onclick = () => histOpen(r.tab, r.id);
+    row.style.padding = '0'; row.appendChild(open);
+    if (r.reset) {
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'hx'; x.setAttribute('aria-label', 'Quitar ' + r.n); x.innerHTML = '<svg class="ic"><use href="#i-x"/></svg>';
+      x.onclick = () => { const id = r.rid || r.id; setE(id, DEF[id]); refreshers.forEach(f => f()); requestDraw(); };
+      row.appendChild(x);
+    }
+    box.appendChild(row);
+  });
+}
+TAB_ACT.hist = { icon: 'i-bookmark', label: 'Guardar look', fn: saveLook };
 function updateDots(){
   const E = eff();
   const mod = id => !NOMOD_IDS.has(id) && Math.abs((uiEff(id) ? E[id] : vals[id]) - DEF[id]) > 1e-6;
@@ -6557,6 +6619,7 @@ function updateDots(){
   set('layers', layers.length > 0);
   set('crop', geo.angle !== 0 || geo.aspect !== 'orig' || !!geo.rect || (geo.q % 4) !== 0 || geo.flip);
   UI_GROUPS.forEach(g => g.el.classList.toggle('mod', g.ids.some(mod)));
+  if (curTab === 'hist') histRender();
 }
 
 /* Opciones de exportación (formato y calidad se recuerdan en este navegador) */
@@ -7350,13 +7413,14 @@ const libAr = m => m.ar || m._ar || 1;
 const libSel = new Set(), libCards = new Map();
 let libSelMode = false, libSelAuto = false, libLong = false, libDelT = 0;
 const libSelN = document.getElementById('libSelN'), libSelAll = document.getElementById('libSelAll'), libSelX = document.getElementById('libSelX');
+const libShareBtn = document.getElementById('libShareBtn'); let libShareReady = null;
 const libEditBtn = document.getElementById('libEditBtn'), libLookBtn = document.getElementById('libLookBtn'), libDelBtn = document.getElementById('libDelBtn'), libBarMsg = document.getElementById('libBarMsg');
 const libLooks = document.getElementById('libLooks'), libLookList = document.getElementById('libLookList');
 function libDisarm(){ clearTimeout(libDelT); libDelBtn.classList.remove('arm'); libDelBtn.querySelector('span').textContent = 'Eliminar'; }
 function libSelUpdate(){
   const n = libSel.size;
   libSelN.textContent = n ? n + (n === 1 ? ' seleccionada' : ' seleccionadas') : 'Elige fotos';
-  libLookBtn.disabled = libDelBtn.disabled = !n; libEditBtn.disabled = n !== 1;
+  libLookBtn.disabled = libDelBtn.disabled = libShareBtn.disabled = !n; libEditBtn.disabled = n !== 1; libShareBtn.querySelector('span').textContent = 'Compartir'; libShareReady = null;
   libSelAll.textContent = n && n === libMeta.length ? 'Ninguna' : 'Todas';
   if (!n) libDisarm();
 }
@@ -7759,6 +7823,44 @@ libEditBtn.onclick = async () => {           // abrir en el editor la foto elegi
   if (libSel.size !== 1 || libEl.classList.contains('work')) return;
   const id = [...libSel][0], el = libCards.get(id);
   await libBfWait(); libSetSel(false); libOpen(id, el);
+};
+libShareBtn.onclick = async () => {
+  if (!libSel.size || libBusy) return;
+  if (libShareReady) {                               // los archivos ya están listos: se comparte en el mismo toque (Safari lo exige)
+    const fs = libShareReady; libShareReady = null; libShareBtn.querySelector('span').textContent = 'Compartir';
+    try { await navigator.share({ files: fs }); } catch (e) { if (!e || e.name !== 'AbortError') fs.forEach(f => downloadBlob(f, f.name)); }
+    libSetSel(false); return;
+  }
+  const ids = [...libSel]; await libBfWait();
+  libBusy = true; libEl.classList.add('work');
+  const wasOpen = hasImage ? libId : null, files = [], type = 'image/jpeg';
+  try {
+    await libFlush(true);
+    for (let i = 0; i < ids.length; i++) {
+      libBarMsg.textContent = ids.length > 1 ? 'Preparando… ' + (i + 1) + ' de ' + ids.length : 'Preparando la foto…';
+      try {
+        if (libId !== ids[i]) await libOpenQuiet(ids[i]);
+        await new Promise(r => setTimeout(r, 30));
+        renderFull();
+        const b0 = await new Promise(r => cv.toBlob(r, type, 0.95));
+        let b = b0; try { b = new Blob([tagSRGB(new Uint8Array(await b0.arrayBuffer()), type)], { type }); } catch (e) { }
+        files.push(new File([b], fileName + '-editada.jpg', { type }));
+        applyGeom();
+      } catch (e) { console.error(e); }
+    }
+    if (wasOpen && libId !== wasOpen && libMeta.some(m => m.id === wasOpen)) { try { await libOpenQuiet(wasOpen); } catch (e) { console.error(e); } }
+    else if (!wasOpen) { libId = null; libCur = null; }
+  } finally { libBusy = false; libEl.classList.remove('work'); libBarMsg.textContent = ''; }
+  if (!files.length) { libMsg('No se pudo preparar la foto'); return; }
+  if (window.__NATIVE && typeof window.deliverFile === 'function') { for (const f of files) await window.deliverFile(f, f.name, f.type); libMsg(files.length === 1 ? 'Foto enviada' : files.length + ' fotos enviadas'); libSetSel(false); return; }
+  if (navigator.share && navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); libSetSel(false); return; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return;
+      libShareReady = files; libShareBtn.querySelector('span').textContent = 'Listo: toca'; return;          // el sistema pide un toque reciente: el siguiente toque comparte
+    }
+  }
+  files.forEach(f => downloadBlob(f, f.name)); libSetSel(false);
 };
 libSelX.onclick = () => { if (!libEl.classList.contains('work')) libSetSel(false); };
 libSelAll.onclick = () => { const all = libSel.size && libSel.size === libMeta.length; libMeta.forEach(m => libToggle(m.id, !all)); };
