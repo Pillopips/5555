@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.09-hdr29">
+<meta name="app-version" content="2026.12.09-hdr30">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -259,12 +259,12 @@
      Abajo: una fila de «chips» (categorías), una tira horizontal de herramientas con icono y la navegación, solo con iconos.
      Al tocar una herramienta se van la barra y la navegación, la foto crece a todo el ancho y queda el deslizador grande con ✕ · nombre · ✓. */
   @media (max-width:860px), (max-height:500px) and (orientation:landscape){
-    #app{--navh:52px;--crowh:42px;--stripH:94px;--tilew:72px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"bar" "stage" "side" "rail"}
+    #app{--navh:46px;--crowh:32px;--stripH:82px;--tilew:72px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"bar" "stage" "side" "rail"}
     #app.t-curves{--stripH:198px}
     #app.t-hist{--stripH:min(300px,40dvh)}
 
     /* barra superior */
-    #bar{height:calc(46px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(6px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));gap:0;background:var(--bg);border-bottom:0}
+    #bar{height:calc(42px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(6px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));gap:0;background:var(--bg);border-bottom:0}
     #bar .btn{height:44px;min-width:44px;padding:0 10px;border-radius:12px;background:none;color:var(--soft)}
     #bar .btn:hover{background:none;color:var(--soft)}
     #bar .btn:active{background:var(--raise)}
@@ -289,7 +289,7 @@
     .rt.on{color:#fff}
     .rt .ic{width:26px;height:26px;stroke-width:1.5}
     .rt span{display:none}
-    .rt[data-tab=curves]{display:none}
+    .rt[data-tab=curves],.rt[data-tab=grain],.rt[data-tab=dream],.rt[data-tab=frame],.rt[data-tab=brush]{display:none}
     .rt .dot,.rt.on .dot{top:11px;right:calc(50% - 19px);width:6px;height:6px;box-shadow:0 0 0 2px var(--bg)}
 
     /* zona de herramientas */
@@ -299,7 +299,10 @@
     #crow{display:flex;align-items:center;flex:none;height:var(--crowh)}
     #crchips{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:100%;padding:0 12px 0 14px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;touch-action:pan-x;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 16px),transparent)}
     #crchips::-webkit-scrollbar{display:none}
-    .chip{flex:none;display:inline-flex;align-items:center;height:30px;padding:0 14px;border-radius:999px;color:var(--soft);font-size:11.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+    .chip{flex:none;display:inline-flex;align-items:center;height:26px;padding:0 12px;border-radius:999px;color:var(--soft);font-size:12.5px;font-weight:450;letter-spacing:0;text-transform:none;white-space:nowrap}
+    .chip.on{font-weight:500}
+    .csep{flex:none;width:1px;height:14px;margin:0 4px;background:#3a3a40}
+    #crchips.hasown .chip.gc.on{background:var(--raise2);color:var(--txt)}
     .chip.on{background:#f2f2f3;color:#0b0b0c}
     #crAct{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;margin-right:max(12px,env(safe-area-inset-right));padding:0 13px 0 11px;border-radius:999px;background:var(--raise);color:var(--soft);font-size:11.5px;font-weight:600;white-space:nowrap}
     #crAct .ic{width:16px;height:16px}
@@ -319,7 +322,7 @@
     #tab-adjust>details.grp[data-g="HSL"]{margin-left:0}
     #tab-adjust::after{content:"";flex:none;width:calc(100% - 130px)}
     #tab-adjust details.grp[data-g="HSL"] .sl:not(.hsltile):not(.mf),#tab-adjust details.grp[data-g="Tono dividido"] .sl:not(.sptile):not(.mf),#tab-adjust .bands:not(.mf),#pbody #tab-adjust .pills.spzones:not(.mf){display:none}
-    #tab-fx details.grp>summary,#tab-frame details.grp>summary,#tab-dream details.grp>summary{display:flex;flex-direction:column;align-items:center;gap:6px;width:var(--tilew);height:auto;margin:0;padding:0;border:0;background:none;font-size:10.5px;font-weight:500;letter-spacing:0;text-transform:none;line-height:1.15;color:var(--mut);text-align:center;cursor:pointer;pointer-events:auto}
+    #tab-fx details.grp>summary,#tab-frame details.grp>summary,#tab-dream details.grp>summary{display:flex;flex-direction:column;align-items:center;gap:6px;width:var(--tilew);height:auto;margin:0;padding:0;border:0;background:none;font-size:10.5px;font-weight:400;letter-spacing:0;text-transform:none;line-height:1.15;color:var(--mut);text-align:center;cursor:pointer;pointer-events:auto}
     #tab-fx details.grp>summary::after,#tab-frame details.grp>summary::after,#tab-dream details.grp>summary::after,#tab-fx details.grp>summary .mdot,#tab-frame details.grp>summary .mdot,#tab-dream details.grp>summary .mdot{display:none}
     #tab-fx details.grp.mod>summary,#tab-frame details.grp.mod>summary,#tab-dream details.grp.mod>summary{color:var(--txt)}
     #tab-fx details.grp>.grp-body,#tab-frame details.grp>.grp-body,#tab-dream details.grp>.grp-body{display:none}
@@ -333,7 +336,7 @@
     #pbody .sl:active .tic,#tab-fx details.grp>summary:active .tic,#tab-frame details.grp>summary:active .tic,#tab-dream details.grp>summary:active .tic{background:var(--raise2)}
     #pbody .sl{flex:none;position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;width:var(--tilew);height:auto;margin:0;padding:0;background:none;cursor:pointer}
     #pbody .sl .sl-h{display:contents}
-    #pbody .sl label{max-width:100%;font-size:10.5px;line-height:1.15;color:var(--mut);text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}
+    #pbody .sl label{max-width:100%;font-size:10.5px;font-weight:400;line-height:1.15;color:var(--mut);text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}
     #pbody .sl.mod label{color:var(--txt)}
     #pbody .sl output{position:absolute;top:-5px;left:calc(50% + 9px);display:none;min-width:0;padding:1px 6px;border-radius:999px;background:#f2f2f3;color:#0b0b0c;font-size:9.5px;font-weight:700;line-height:1.35;text-align:center;pointer-events:none}
     #pbody .sl.mod output{display:block}
@@ -5171,12 +5174,17 @@ let lastTab = 'adjust';
 const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', frame: 'Marco', hist: 'Historial', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
 const TAB_ACT = {};                       // acción de cabecera de cada herramienta: { icon, label, fn }
 let curTab = 'filters';
+const TAB_GROUP = { fx: 'fx', grain: 'fx', dream: 'fx', frame: 'fx', layers: 'layers', brush: 'layers' };      // en móvil Grano/Dream/Marco viven dentro de Efectos y Pincel dentro de Capas
+const GROUP_ITEMS = { fx: [['fx', 'Efectos'], ['grain', 'Grano'], ['dream', 'Dream'], ['frame', 'Marco']], layers: [['layers', 'Capas'], ['brush', 'Pincel']] };
+const dockNow = () => { try { return isDock(); } catch (e) { return false; } };      // isDock aún no existe cuando arranca setTab
+const railKey = t => (dockNow() && TAB_GROUP[t]) || t;
+function railOn(){ document.querySelectorAll('#rail .rt').forEach(x => { const on = x.dataset.tab === railKey(curTab); x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); }); }
 const pAct = document.getElementById('pAct');
 function setTab(t){
   curTab = t;
   dockTab(t);
   if (skinView && t !== 'adjust') { skinView = false; if (window.__skinBtn) window.__skinBtn.classList.remove('on'); requestDraw(); }
-  document.querySelectorAll('#rail .rt').forEach(x => { const on = x.dataset.tab === t; x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); });
+  railOn();
   document.querySelectorAll('#pbody > section').forEach(s => s.classList.toggle('on', s.id === 'tab-' + t));
   document.getElementById('ptitle').textContent = TAB_META[t];
   { const pt = document.getElementById('ptitle'); pt.classList.toggle('crop-ok', t === 'crop');
@@ -6617,6 +6625,8 @@ function updateDots(){
   if (window.__cvSync) __cvSync(); set('curves', !curvesAllId(curves)); set('grain', GRAIN_IDS.some(mod)); set('fx', FX_IDS.some(mod)); set('frame', mod('frStyle')); set('dream', (typeof DZ_IDS !== 'undefined' && DZ_IDS.some(mod)) || (!!active && typeof isDreamLook === 'function' && isDreamLook(active.name)));
   set('brush', !!(maskObj && maskObj.any));
   set('layers', layers.length > 0);
+  if (isDock()) { const m = t => { const e = document.querySelector('#rail .rt[data-tab="' + t + '"]'); return !!(e && e.classList.contains('mod')); };
+    const fx4 = ['fx', 'grain', 'dream', 'frame'].some(m), ly = m('layers') || m('brush'); set('fx', fx4); set('layers', ly); }
   set('crop', geo.angle !== 0 || geo.aspect !== 'orig' || !!geo.rect || (geo.q % 4) !== 0 || geo.flip);
   UI_GROUPS.forEach(g => g.el.classList.toggle('mod', g.ids.some(mod)));
   if (curTab === 'hist') histRender();
@@ -6758,7 +6768,7 @@ const STRIP = {
 };
 function setStripSel(t, k){
   if (t === 'adjust') adjSel = k; else if (t === 'grain') grainSel = k; else if (t === 'dream') dzSel = k;
-  document.querySelectorAll('#crchips .chip').forEach(c => {
+  document.querySelectorAll('#crchips .chip:not(.gc)').forEach(c => {
     const on = c.dataset.k === k; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on));
     if (on) { const box = c.parentNode, want = Math.max(0, c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2); if (Math.abs(box.scrollLeft - want) > 4) box.scrollTo({ left: want, behavior: 'smooth' }); }
   });
@@ -6783,6 +6793,13 @@ function spyUpdate(){
 pbodyEl.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimationFrame(spyUpdate); }, { capture: true, passive: true });
 pbodyEl.addEventListener('pointerdown', () => { spyLock = false; }, true);
 function crowItems(t){
+  const own = crowItems0(t), g = dockNow() && TAB_GROUP[t];
+  if (!g) return own;
+  const items = GROUP_ITEMS[g].map(([k, l]) => [l, k === t, k === t ? null : () => { dockUser = true; setTab(k); if (!sheetState) setSheet(1); }, 'tab:' + k]);
+  if (own.length > 1) items.push(['', false, null, '_sep'], ...own);
+  return items;
+}
+function crowItems0(t){
   if (t === 'filters' && fCat === 'vsco') return [['‹ Categorías', false, () => { fCat = 'all'; renderPills(); renderChips(); }, '_back'], ['Todas', !fSub, () => { fSub = ''; thumbSig = ''; renderPills(); renderChips(); ensureThumbs(); }, '_all']].concat(VS_COLS.map(c => [c, fSub === c, () => { fSub = c; thumbSig = ''; renderPills(); renderChips(); ensureThumbs(); }, c]));
   if (t === 'filters') return CATS.filter(([k]) => k !== 'mine' || Object.keys(userPresets).length).map(([k, l]) => [l, fCat === k, () => { fCat = k; renderPills(); renderChips(); if (k === 'vsco') ensureThumbs(); }, k]);
   if (t === 'adjust') return ADJ_CHIPS.map(k => [k, adjSel === k, () => stripGo('adjust', k), k]);
@@ -6794,8 +6811,10 @@ function crowItems(t){
 function crowRender(){
   const box = document.getElementById('crchips'); if (!box || typeof curTab === 'undefined') return;
   box.textContent = '';
-  crowItems(curTab).forEach(([l, on, fn, k]) => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (on ? ' on' : ''); b.textContent = l; b.dataset.k = k; b.setAttribute('aria-pressed', String(!!on));
+  const items = crowItems(curTab); box.classList.toggle('hasown', items.some(i => i[3] === '_sep'));
+  items.forEach(([l, on, fn, k]) => {
+    if (k === '_sep') { const s = document.createElement('i'); s.className = 'csep'; box.appendChild(s); return; }
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (k.startsWith('tab:') ? ' gc' : '') + (on ? ' on' : ''); b.textContent = l; b.dataset.k = k; b.setAttribute('aria-pressed', String(!!on));
     if (fn) b.onclick = fn; else b.tabIndex = -1;
     box.appendChild(b);
   });
@@ -6816,7 +6835,7 @@ function railTap(t){                     // en móvil, tocar la pestaña activa 
   if (t === 'crop' && curTab === 'crop' && cropSettled) { cropSettled = false; view.fit = true; applyGeom(); if (isDock()) { dockUser = true; setSheet(1); } return; }      // volver a tocar Recortar: la foto entera con el marco
   if (isDock()) {
     dockUser = true;
-    const same = t === curTab || (t === 'adjust' && curTab === 'curves');
+    const same = railKey(t) === railKey(curTab) || (t === 'adjust' && curTab === 'curves');
     if (same) setSheet(sheetState ? 0 : 1);
     else { setTab(t); if (!sheetState) setSheet(1); }
   } else setTab(t);
@@ -6935,7 +6954,7 @@ addEventListener('click', ev => { if (!mfMenu.hidden && !mfMenu.contains(ev.targ
 })();
 
 groupsMode(isDock()); setSheet(isDock() ? 0 : 1);
-const modeChanged = () => { closeFocus(); groupsMode(isDock()); if (isDock()) { setSheet(hasImage && !matchMedia('(max-height:500px) and (orientation:landscape)').matches ? 1 : 0); } else setSheet(1); if (curTab === 'curves') requestAnimationFrame(drawCurveUI); crowRender(); fitAndRedraw(); };
+const modeChanged = () => { closeFocus(); groupsMode(isDock()); railOn(); crowRender(); updateDots(); if (isDock()) { setSheet(hasImage && !matchMedia('(max-height:500px) and (orientation:landscape)').matches ? 1 : 0); } else setSheet(1); if (curTab === 'curves') requestAnimationFrame(drawCurveUI); crowRender(); fitAndRedraw(); };
 if (mqDock.addEventListener) mqDock.addEventListener('change', modeChanged);
 
 /* Modo sin conexión: si junto a esta página hay un sw.js (en internet, no al abrir el archivo suelto), guarda una copia para abrirla sin red.
