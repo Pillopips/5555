@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.10-hdr36">
+<meta name="app-version" content="2026.12.10-hdr38">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -803,7 +803,7 @@
     <div class="grow"></div>
     <button class="btn ghost icon needs" id="btnUndo" title="Deshacer (Ctrl/Cmd + Z)" aria-label="Deshacer" disabled><svg class="ic"><use href="#i-undo"/></svg></button>
     <button class="btn ghost icon needs" id="btnRedo" title="Rehacer (Ctrl/Cmd + Mayús + Z)" aria-label="Rehacer" disabled><svg class="ic"><use href="#i-redo"/></svg></button>
-    <button class="btn ghost needs" id="btnResetAll" title="Quita el filtro, los ajustes, las curvas y los trazos del pincel (el recorte se mantiene). Se puede deshacer"><svg class="ic"><use href="#i-clear"/></svg><span class="lbl">Restablecer</span></button>
+    <button class="btn ghost needs" id="btnResetAll" title="Quita el filtro, los ajustes, las curvas, los trazos del pincel y el recorte. Se puede deshacer"><svg class="ic"><use href="#i-clear"/></svg><span class="lbl">Restablecer</span></button>
     <button class="btn ghost needs" id="btnOrig" title="Mantén pulsado para ver la foto sin ediciones (también puedes mantener pulsada la foto, o la tecla \)"><svg class="ic"><use href="#i-eye"/></svg><span class="lbl">Original</span></button>
     <div class="hdrsw needs" id="hdrSw" role="group" aria-label="Rango dinámico"><button type="button" data-m="sdr" class="on">SDR</button><button type="button" data-m="hdr">HDR</button></div>
     <div class="split needs">
@@ -5636,6 +5636,7 @@ dets['Color'].after(hd);
 function resetAllEdits(){
   Object.assign(vals, DEF); CURVE_CH.forEach(k => { curves[k] = [[0, 0], [1, 1]]; });
   active = null; strength = 1; fGrain = 1; clearGallery();
+  resetGeo();                                     // hdr38: también el recorte, el giro y el volteo
   if (layers.length) layersClear(false);
   const mp = typeof maskClearPatch === 'function' ? maskClearPatch() : null;      // también quita los trazos del pincel, en el mismo paso del historial
   refreshers.forEach(f => f()); markChips(); requestDraw();
@@ -8208,7 +8209,70 @@ var HDRB = null;
   const MIN_FRAC = 0;                 // fracción mínima de la imagen con realce para ofrecer HDR
   let mode = false, boostTex = null, boostFor = null, cache = null, sigNow = '', sigDone = '', timer = 0, busy = false, url = null, tokImg = 0, preT = 0;
   const avail = () => !!(hasImage && HDRB && HDRB.frac >= MIN_FRAC);      // hdr18: cualquier foto con datos HDR (DNG, HEIC nativo); el realce de luces siempre se calcula
-  const gmax = () => 2 * (+amt.value / 100);
+  const gmax = () => 1 * (+amt.value / 100);      // hdr37: el realce máximo es de 1 paso (×2) a intensidad 100 %, igual que en el prototipo
+  /* ---------- HDR en vivo (WebGPU) ---------- */
+  const gpu = { ok: false, tried: false, dev: null, ctx: null, cvg: null, pipe: null, ubuf: null, tex: null, bind: null, w: 0, h: 0 };
+  const GWGSL = `
+struct U{gain:f32,p0:f32,p1:f32,p2:f32};
+@group(0)@binding(0) var<uniform> u:U;
+@group(0)@binding(1) var tex:texture_2d<f32>;
+struct VO{@builtin(position) p:vec4f};
+@vertex fn vs(@builtin(vertex_index) i:u32)->VO{var q=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));var o:VO;o.p=vec4f(q[i],0,1);return o;}
+fn s2l(c:vec3f)->vec3f{return select(pow((c+vec3f(0.055))/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));}
+fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec3f(0.055),a*12.92,a<=vec3f(0.0031308));return sign(c)*r;}
+@fragment fn fs(@builtin(position) pos:vec4f)->@location(0) vec4f{
+  let s=textureLoad(tex,vec2i(pos.xy),0);
+  var c=s2l(s.rgb);
+  let y=dot(c,vec3f(0.2126,0.7152,0.0722));
+  c=c*exp2(u.gain*smoothstep(0.30,1.0,y));
+  let m=mat3x3f(vec3f(0.8225,0.0332,0.0171),vec3f(0.1774,0.9669,0.0724),vec3f(0.0,0.0,0.9108));
+  c=l2s(m*c);
+  return vec4f(c*s.a,s.a);
+}`;
+  function gpuHide() { if (gpu.cvg) gpu.cvg.style.display = 'none'; }
+  async function gpuInit() {
+    if (gpu.tried) return; gpu.tried = true;
+    try {
+      if (!navigator.gpu) throw new Error('sin WebGPU');
+      const ad = await navigator.gpu.requestAdapter(); if (!ad) throw new Error('sin adaptador WebGPU');
+      const dev = await ad.requestDevice();
+      const cvg = document.createElement('canvas'); cvg.id = 'cvg'; cvg.setAttribute('aria-hidden', 'true');
+      cvg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none';
+      const ctx = cvg.getContext('webgpu'); if (!ctx) throw new Error('sin contexto WebGPU');
+      ctx.configure({ device: dev, format: 'rgba16float', colorSpace: 'display-p3', alphaMode: 'premultiplied', toneMapping: { mode: 'extended' } });
+      const mod = dev.createShaderModule({ code: GWGSL });
+      const inf = await mod.getCompilationInfo(); if (inf.messages.some(m => m.type === 'error')) throw new Error('sombreador: ' + inf.messages[0].message);
+      gpu.pipe = dev.createRenderPipeline({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] }, primitive: { topology: 'triangle-list' } });
+      gpu.ubuf = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      dev.lost.then(() => { gpu.ok = false; gpuHide(); if (mode) { want = false; stat.textContent = STALE; } });
+      cv.insertAdjacentElement('afterend', cvg);
+      gpu.dev = dev; gpu.ctx = ctx; gpu.cvg = cvg; gpu.ok = true;
+      document.getElementById('hdrView').hidden = true;
+      if (mode) { stat.textContent = 'HDR en vivo'; hide(); gpuPresent(); }
+    } catch (e) { console.warn('HDR en vivo no disponible:', e && e.message || e); gpu.ok = false; }
+  }
+  function gpuPresent(target) {
+    if (!gpu.ok) return;
+    const dpr = dprNow(), W = Math.max(1, Math.round(stage.clientWidth * dpr)), H = Math.max(1, Math.round(stage.clientHeight * dpr));
+    if (cv.width !== W || cv.height !== H) return;            // un dibujo auxiliar (miniaturas, exportación…) usa otro tamaño: no se toca la pantalla
+    if (!mode || bypass || editCrop || brushOn || brushSt.showMask || skinView || !hasImage) { gpuHide(); return; }
+    const dev = gpu.dev;
+    if (gpu.w !== W || gpu.h !== H || !gpu.tex) {
+      if (gpu.tex) gpu.tex.destroy();
+      gpu.tex = dev.createTexture({ size: [W, H], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+      gpu.bind = dev.createBindGroup({ layout: gpu.pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: gpu.ubuf } }, { binding: 1, resource: gpu.tex.createView() }] });
+      gpu.w = W; gpu.h = H;
+    }
+    if (gpu.cvg.width !== W || gpu.cvg.height !== H) { gpu.cvg.width = W; gpu.cvg.height = H; }
+    dev.queue.copyExternalImageToTexture({ source: cv }, { texture: gpu.tex }, [W, H]);
+    dev.queue.writeBuffer(gpu.ubuf, 0, new Float32Array([gmax(), 0, 0, 0]));
+    const e = dev.createCommandEncoder(), view = target || gpu.ctx.getCurrentTexture().createView();
+    const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+    p.setPipeline(gpu.pipe); p.setBindGroup(0, gpu.bind); p.draw(3); p.end();
+    dev.queue.submit([e.finish()]);
+    gpu.cvg.style.display = '';
+  }
+  window.__hdrLive = { gpu, present: gpuPresent, init: gpuInit };
 
   /* ---------- JPEG con mapa de ganancia ---------- */
   const te = new TextEncoder();
@@ -8274,12 +8338,11 @@ var HDRB = null;
     const t = document.createElement('canvas'); t.width = bw; t.height = bh;
     const tc = t.getContext('2d', { willReadFrequently: true }); tc.imageSmoothingEnabled = true; tc.imageSmoothingQuality = 'high'; tc.drawImage(srcC, 0, 0, bw, bh);
     const sd = tc.getImageData(0, 0, bw, bh).data, n = bw * bh, Y = new Float32Array(n), hist = new Uint32Array(256);
-    for (let i = 0, k = 0; k < n; i += 4, k++) { const y = (0.2126 * sd[i] + 0.7152 * sd[i + 1] + 0.0722 * sd[i + 2]) / 255; Y[k] = y; hist[Math.min(255, (y * 255) | 0)]++; }
-    let acc = 0, p995 = 1; for (let b = 255; b >= 0; b--) { acc += hist[b]; if (acc >= n * 0.005) { p995 = (b + 1) / 255; break; } }
-    const ref = Math.min(1, Math.max(0.42, p995));      // «lo más brillante de esta foto»: de ahí sale el blanco de referencia del realce (una foto nocturna también tiene sus luces)
+    const s2l = new Float32Array(256); for (let q = 0; q < 256; q++) { const v = q / 255; s2l[q] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    for (let i = 0, k = 0; k < n; i += 4, k++) Y[k] = 0.2126 * s2l[sd[i]] + 0.7152 * s2l[sd[i + 1]] + 0.0722 * s2l[sd[i + 2]];      // luz lineal: es lo que usa el HDR en vivo
     const oc = o.getContext('2d', { willReadFrequently: true }), od = oc.getImageData(0, 0, bw, bh), d = od.data;
     for (let i = 0, k = 0; k < n; i += 4, k++) {
-      let w = (Y[k] / ref - 0.38) / 0.62; w = w < 0 ? 0 : w > 1 ? 1 : w; w = w * w * (3 - 2 * w);
+      let w = (Y[k] - 0.30) / 0.70; w = w < 0 ? 0 : w > 1 ? 1 : w; w = w * w * (3 - 2 * w);      // misma curva que el HDR en vivo
       const al = d[i + 3] / 255;      // el marco sale transparente en el mapa: no recibe realce
       const v = Math.max(d[i], Math.round(w * 255 * al)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
     }
@@ -8355,15 +8418,17 @@ var HDRB = null;
     if (mode && sigNow !== sigDone) { want = false; hide(); stat.textContent = STALE; }
   }
   function onDraw() {
-    if (!mode) return;
+    if (!mode || gpu.ok) return;
     if (!want) { if (layer.classList.contains('on')) hide(); return; }      // sin vista previa pedida: ni siquiera se compara la firma, así editar no cuesta nada
     const s = signature();
     if (s !== sigNow) { sigNow = s; want = false; cache = null; hide(); clearTimeout(timer); stat.textContent = STALE; return; }
     update();
   }
-  function wantPreview() { if (!mode || !hasImage) return; want = true; sigNow = signature(); sigDone = ''; cache = null; stat.textContent = 'Calculando HDR…'; regen(); }
+  function wantPreview() { if (!mode || !hasImage || gpu.ok) return; want = true; sigNow = signature(); sigDone = ''; cache = null; stat.textContent = 'Calculando HDR…'; regen(); }
   const _rd = requestDraw;
   requestDraw = function () { _rd.apply(this, arguments); onDraw(); };
+  const _draw = draw;
+  draw = function (full) { _draw.apply(this, arguments); if (gpu.ok && mode && full !== true) { try { gpuPresent(); } catch (e) { console.error(e); gpu.ok = false; gpuHide(); if (mode) { want = false; stat.textContent = STALE; } } } };
 
   let want = false;        // hdr33: ¿se quiere vista previa HDR ahora mismo? (solo tras «Ver» o al pulsar el interruptor; cualquier cambio la descarta)
   const STALE = 'Se exportará en HDR · «Ver» muestra la vista previa';
@@ -8379,7 +8444,8 @@ var HDRB = null;
     mode = on;
     sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.m === 'hdr') === on));
     bar.classList.toggle('on', on);
-    if (!on) { hide(); clearTimeout(timer); return; }
+    if (!on) { hide(); clearTimeout(timer); gpuHide(); return; }
+    if (gpu.ok) { hide(); clearTimeout(timer); stat.textContent = 'HDR en vivo'; gpuPresent(); return; }
     sigNow = signature(); sigDone = ''; cache = null;
     if (want) { stat.textContent = 'Calculando HDR…'; regen(); } else stat.textContent = STALE;
   }
@@ -8396,6 +8462,7 @@ var HDRB = null;
     if (boostTex) { gl.deleteTexture(boostTex); boostTex = null; boostFor = null; }
     sw.classList.toggle('show', avail());
     autoHdr = true; if (avail()) autoOn();
+    gpuInit();
     try { warmGrainLater(); } catch (e) {}
     const hf = window.__lastHeic; window.__lastHeic = null;
     if (hf && !HDRB && window.__nativeHdrMap) {        // HEIC de iPhone en la app nativa: Core Image calcula el realce de Apple y el editor lo usa como mapa
