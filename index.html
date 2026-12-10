@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.09-hdr30">
+<meta name="app-version" content="2026.12.10-hdr31">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -289,7 +289,7 @@
     .rt.on{color:#fff}
     .rt .ic{width:26px;height:26px;stroke-width:1.5}
     .rt span{display:none}
-    .rt[data-tab=curves],.rt[data-tab=grain],.rt[data-tab=dream],.rt[data-tab=frame],.rt[data-tab=brush]{display:none}
+    .rt[data-tab=curves],.rt[data-tab=grain],.rt[data-tab=frame],.rt[data-tab=brush]{display:none}
     .rt .dot,.rt.on .dot{top:11px;right:calc(50% - 19px);width:6px;height:6px;box-shadow:0 0 0 2px var(--bg)}
 
     /* zona de herramientas */
@@ -5174,8 +5174,8 @@ let lastTab = 'adjust';
 const TAB_META = { filters: 'Filtros', adjust: 'Ajustes', curves: 'Curvas', grain: 'Grano', fx: 'Efectos', dream: 'Dream', frame: 'Marco', hist: 'Historial', layers: 'Capas', brush: 'Pincel', crop: 'Recortar' };
 const TAB_ACT = {};                       // acción de cabecera de cada herramienta: { icon, label, fn }
 let curTab = 'filters';
-const TAB_GROUP = { fx: 'fx', grain: 'fx', dream: 'fx', frame: 'fx', layers: 'layers', brush: 'layers' };      // en móvil Grano/Dream/Marco viven dentro de Efectos y Pincel dentro de Capas
-const GROUP_ITEMS = { fx: [['fx', 'Efectos'], ['grain', 'Grano'], ['dream', 'Dream'], ['frame', 'Marco']], layers: [['layers', 'Capas'], ['brush', 'Pincel']] };
+const TAB_GROUP = { fx: 'fx', frame: 'fx', layers: 'layers', brush: 'layers', grain: 'adjust' };      // en móvil Grano/Dream/Marco viven dentro de Efectos y Pincel dentro de Capas
+const GROUP_ITEMS = { fx: [['fx', 'Efectos'], ['frame', 'Marco']], layers: [['layers', 'Capas'], ['brush', 'Pincel']] };
 const dockNow = () => { try { return isDock(); } catch (e) { return false; } };      // isDock aún no existe cuando arranca setTab
 const railKey = t => (dockNow() && TAB_GROUP[t]) || t;
 function railOn(){ document.querySelectorAll('#rail .rt').forEach(x => { const on = x.dataset.tab === railKey(curTab); x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); }); }
@@ -5835,11 +5835,12 @@ async function ensureThumbsAsync(todo, sig){
   const run = ++thumbRun, wait = ms => new Promise(r => setTimeout(r, ms));
   for (let i = 0; i < todo.length; ) {
     if (run !== thumbRun || !hasImage || !curGeom || thumbSig !== sig) return;
+    if (curTab !== 'filters' && curTab !== 'dream') return;       // al volver a Filtros/Dream, ensureThumbs retoma lo que falte
     if (hDown || (typeof libBusy !== 'undefined' && libBusy)) { await wait(150); continue; }
-    const part = todo.slice(i, i + 4); i += 4;
+    const part = todo.slice(i, i + 3); i += 3;
     renderThumbs(part);
     part.forEach(([n]) => { const e = tileEls.find(t => t[0] === n); const im = e && e[1].firstChild; if (im && thumbURL[n]) { const old = im.querySelector('img'); if (old) old.src = thumbURL[n]; else { const img = document.createElement('img'); img.alt = ''; img.src = thumbURL[n]; im.appendChild(img); } } });
-    await wait(24);
+    await wait(34);
   }
   if (run === thumbRun && typeof dzRender === 'function') dzRender();
 }
@@ -6626,7 +6627,7 @@ function updateDots(){
   set('brush', !!(maskObj && maskObj.any));
   set('layers', layers.length > 0);
   if (isDock()) { const m = t => { const e = document.querySelector('#rail .rt[data-tab="' + t + '"]'); return !!(e && e.classList.contains('mod')); };
-    const fx4 = ['fx', 'grain', 'dream', 'frame'].some(m), ly = m('layers') || m('brush'); set('fx', fx4); set('layers', ly); }
+    const fx4 = ['fx', 'frame'].some(m), ly = m('layers') || m('brush'), ad = m('adjust') || m('grain'); set('fx', fx4); set('layers', ly); set('adjust', ad); }
   set('crop', geo.angle !== 0 || geo.aspect !== 'orig' || !!geo.rect || (geo.q % 4) !== 0 || geo.flip);
   UI_GROUPS.forEach(g => g.el.classList.toggle('mod', g.ids.some(mod)));
   if (curTab === 'hist') histRender();
@@ -6794,6 +6795,11 @@ pbodyEl.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimatio
 pbodyEl.addEventListener('pointerdown', () => { spyLock = false; }, true);
 function crowItems(t){
   const own = crowItems0(t), g = dockNow() && TAB_GROUP[t];
+  if (g === 'adjust' || (g && t === 'adjust') || (dockNow() && t === 'adjust')) {       // Grano es un chip más de Ajustes (Luz, Color, … Curvas, Grano)
+    if (t === 'adjust') return own.concat([['Grano', false, () => { dockUser = true; setTab('grain'); if (!sheetState) setSheet(1); }, 'tab:grain']]);
+    const go = k => () => { dockUser = true; setTab('adjust'); requestAnimationFrame(() => stripGo('adjust', k)); };
+    return ADJ_CHIPS.map(k => [k, false, go(k), 'goto:' + k]).concat([['Grano', true, null, 'tab:grain'], ['', false, null, '_sep']], own);
+  }
   if (!g) return own;
   const items = GROUP_ITEMS[g].map(([k, l]) => [l, k === t, k === t ? null : () => { dockUser = true; setTab(k); if (!sheetState) setSheet(1); }, 'tab:' + k]);
   if (own.length > 1) items.push(['', false, null, '_sep'], ...own);
@@ -6814,7 +6820,7 @@ function crowRender(){
   const items = crowItems(curTab); box.classList.toggle('hasown', items.some(i => i[3] === '_sep'));
   items.forEach(([l, on, fn, k]) => {
     if (k === '_sep') { const s = document.createElement('i'); s.className = 'csep'; box.appendChild(s); return; }
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (k.startsWith('tab:') ? ' gc' : '') + (on ? ' on' : ''); b.textContent = l; b.dataset.k = k; b.setAttribute('aria-pressed', String(!!on));
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (/^(tab|goto):/.test(k) ? ' gc' : '') + (on ? ' on' : ''); b.textContent = l; b.dataset.k = k; b.setAttribute('aria-pressed', String(!!on));
     if (fn) b.onclick = fn; else b.tabIndex = -1;
     box.appendChild(b);
   });
@@ -8352,10 +8358,12 @@ var HDRB = null;
   const _rd = requestDraw;
   requestDraw = function () { _rd.apply(this, arguments); onDraw(); };
 
+  let autoHdr = true;      // hdr31: en fotos que admiten HDR el interruptor arranca en HDR; si lo apagas (o la galería lo guardó apagado) se respeta
+  const autoOn = () => setTimeout(() => { try { if (autoHdr && !mode && avail()) setMode(true); } catch (e) { console.error(e); } }, 450);
   let held = null;         // estado HDR recordado de la galería (puede estar a la espera de que la foto admita HDR)
-  window.hdrGet = () => mode ? { on: true, amt: +amt.value } : (held && held.on ? { on: true, amt: held.amt } : { on: false, amt: +amt.value });
-  window.hdrSet = (h, quiet) => { if (!h) return; held = { on: !!h.on, amt: h.amt || 100, quiet: !!quiet }; amt.value = 100; if (held.on && !quiet && avail()) setMode(true); };
-  window.hdrAvailNow = () => { sw.classList.toggle('show', avail()); if (held && held.on && !held.quiet && !mode && avail()) setMode(true); };
+  window.hdrGet = () => mode ? { on: true, amt: +amt.value } : (autoHdr && !held && avail()) ? { on: true, amt: +amt.value } : (held && held.on ? { on: true, amt: held.amt } : { on: false, amt: +amt.value });
+  window.hdrSet = (h, quiet) => { if (!h) return; if (!h.on) { autoHdr = false; if (mode) setMode(false); } held = { on: !!h.on, amt: h.amt || 100, quiet: !!quiet }; amt.value = 100; if (held.on && !quiet && avail()) setMode(true); };
+  window.hdrAvailNow = () => { sw.classList.toggle('show', avail()); if (autoHdr && !held && !mode && avail()) autoOn(); if (held && held.on && !held.quiet && !mode && avail()) setMode(true); };
   function setMode(on) {
     if (on && !avail()) on = false;
     if (!on) held = null;
@@ -8365,7 +8373,7 @@ var HDRB = null;
     if (!on) { hide(); clearTimeout(timer); return; }
     sigNow = signature(); sigDone = ''; cache = null; stat.textContent = 'Calculando HDR…'; regen();
   }
-  sw.querySelectorAll('button').forEach(b => { b.onclick = () => { setMode(b.dataset.m === 'hdr'); try { libSchedule(); } catch (e) {} }; });
+  sw.querySelectorAll('button').forEach(b => { b.onclick = () => { autoHdr = false; setMode(b.dataset.m === 'hdr'); try { libSchedule(); } catch (e) {} }; });
   let amtT = 0;
   amt.addEventListener('input', () => { clearTimeout(amtT); amtT = setTimeout(() => { if (mode && cache) present(); }, 90); try { libSchedule(); } catch (e) {} });
   stage.addEventListener('scroll', () => update());
@@ -8376,6 +8384,7 @@ var HDRB = null;
     if (url) { URL.revokeObjectURL(url); url = null; }
     if (boostTex) { gl.deleteTexture(boostTex); boostTex = null; boostFor = null; }
     sw.classList.toggle('show', avail());
+    autoHdr = true; if (avail()) autoOn();
     try { warmGrainLater(); } catch (e) {}
     const hf = window.__lastHeic; window.__lastHeic = null;
     if (hf && !HDRB && window.__nativeHdrMap) {        // HEIC de iPhone en la app nativa: Core Image calcula el realce de Apple y el editor lo usa como mapa
