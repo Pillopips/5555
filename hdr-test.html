@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prueba HDR en pantalla</title>
+<style>
+  body{margin:0;background:#000;color:#eee;font:15px/1.4 -apple-system,system-ui,sans-serif;padding:16px}
+  h1{font-size:18px;margin:0 0 8px} p{margin:6px 0;color:#bbb} b{color:#fff}
+  canvas{display:block;width:100%;height:120px;margin:10px 0;background:#222}
+  #log{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;color:#9fd}
+  .ref{display:flex;gap:8px;font-size:12px;color:#888}
+</style></head><body>
+<h1>Prueba HDR en pantalla</h1>
+<p>Mira la franja de abajo. A la izquierda hay un <b>blanco normal</b> (1,0). A la derecha el brillo sube hasta ×4.</p>
+<p>Si la zona derecha se ve <b>claramente más brillante que el blanco de la izquierda</b>, tu iPhone enseña HDR en un lienzo WebGPU. Si todo el final es del mismo blanco, no.</p>
+<canvas id="gpu"></canvas>
+<div class="ref"><span>← blanco normal</span><span style="flex:1"></span><span>brillo ×4 →</span></div>
+<p>Para comparar, esta es una franja normal (SDR) hecha con WebGL:</p>
+<canvas id="gl"></canvas>
+<div id="log">Comprobando…</div>
+<script>
+const log=[];const say=s=>{log.push(s);document.getElementById('log').textContent=log.join('\n')};
+say('Navegador: '+navigator.userAgent.replace(/\).*/,')'));
+say('Pantalla HDR (dynamic-range: high): '+matchMedia('(dynamic-range: high)').matches);
+say('screen.highDynamicRangeHeadroom: '+(('highDynamicRangeHeadroom' in screen)?screen.highDynamicRangeHeadroom:'no existe'));
+say('WebGPU disponible: '+!!navigator.gpu);
+// --- WebGL (SDR) ---
+try{const c=document.getElementById('gl');c.width=800;c.height=120;const g=c.getContext('webgl');
+ g.enable(g.SCISSOR_TEST);for(let i=0;i<8;i++){const v=i<1?1:1;g.scissor(i*100,0,100,120);const t=i/7;g.clearColor(0.4+0.6*t,0.4+0.6*t,0.4+0.6*t,1);g.clear(g.COLOR_BUFFER_BIT);}say('WebGL (SDR): dibujado');}catch(e){say('WebGL: '+e.message)}
+// --- WebGPU HDR ---
+(async()=>{
+ if(!navigator.gpu){say('RESULTADO: este navegador no tiene WebGPU, así que no hay HDR en lienzo.');return}
+ try{
+  const ad=await navigator.gpu.requestAdapter();if(!ad){say('RESULTADO: WebGPU sin adaptador.');return}
+  const dev=await ad.requestDevice();const c=document.getElementById('gpu');
+  c.width=Math.round(c.clientWidth*devicePixelRatio);c.height=Math.round(120*devicePixelRatio);
+  const ctx=c.getContext('webgpu');let mode='standard';
+  try{ctx.configure({device:dev,format:'rgba16float',colorSpace:'display-p3',toneMapping:{mode:'extended'},alphaMode:'opaque'});mode=(ctx.getConfiguration&&ctx.getConfiguration().toneMapping&&ctx.getConfiguration().toneMapping.mode)||'extended (sin getConfiguration)';}
+  catch(e){say('toneMapping extended rechazado: '+e.message);ctx.configure({device:dev,format:'rgba16float',alphaMode:'opaque'});}
+  say('Lienzo WebGPU configurado, modo: '+mode);
+  const m=dev.createShaderModule({code:`
+   @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{var p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);}
+   @fragment fn fs(@builtin(position) pos:vec4f)->@location(0) vec4f{
+     let u=pos.x/${'${W}'};
+     var v=1.0; if(u>0.18){v=1.0+3.0*((u-0.18)/0.82);} if(u>0.12&&u<0.18){v=0.25;}
+     return vec4f(v,v,v,1.0);}`.replace('${W}',c.width.toFixed(1))});
+  const pl=dev.createRenderPipeline({layout:'auto',vertex:{module:m,entryPoint:'vs'},fragment:{module:m,entryPoint:'fs',targets:[{format:'rgba16float'}]},primitive:{topology:'triangle-list'}});
+  const draw=()=>{const e=dev.createCommandEncoder();const p=e.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});p.setPipeline(pl);p.draw(3);p.end();dev.queue.submit([e.finish()]);};
+  draw();say('RESULTADO: dibujado. Mira la franja: ¿la derecha brilla más que el blanco de la izquierda?');
+ }catch(e){say('Error WebGPU: '+(e.message||e))}
+})();
+</script></body></html>
