@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.10-hdr31">
+<meta name="app-version" content="2026.12.10-hdr32">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -7466,9 +7466,9 @@ function libToggle(id, force){
 /* Vista previa: mantener pulsada una foto la abre a pantalla completa (crece desde su sitio) y al soltar vuelve. Se guarda una versión grande con los ajustes (files «id/pv»); si no la hay, la miniatura y, en fotos sin ajustes, la propia foto. */
 const libPrev = document.getElementById('libPrev'), libPvImg = libPrev.querySelector('.pv-img');
 let libPvOn = false, libPvTok = 0, libPvCard = null, libPvF = null, libPvEnd = 0, libPvPre = null;
-function libMakeBig(){          // como la miniatura pero a 2048 px (la que se ve a pantalla completa)
+function libMakeBig(S0){          // como la miniatura pero a 2048 px (la que se ve a pantalla completa); S0 = otro tamaño
   if (!hasImage || !curGeom || editCrop) return null;
-  const S = 2048, k = Math.min(1, S / Math.max(curGeom.w, curGeom.h));
+  const S = S0 || 2048, k = Math.min(1, S / Math.max(curGeom.w, curGeom.h));
   const w = Math.max(1, Math.round(curGeom.w * k)), h = Math.max(1, Math.round(curGeom.h * k));
   const saved = { bypass, view: { ...view }, sm: brushSt.showMask, sv: skinView };
   let o = null;
@@ -8330,13 +8330,13 @@ var HDRB = null;
   async function regen() {
     clearTimeout(timer);
     if (!mode) return;
-    if (busy) { timer = setTimeout(regen, 250); return; }
+    if (busy || (typeof hDown !== 'undefined' && hDown)) { timer = setTimeout(regen, 400); return; }      // nunca con el dedo en pantalla
     if (editCrop) { stat.textContent = 'Sal de Recortar para ver el HDR'; return; }
     busy = true; stat.textContent = 'Calculando HDR…';
     const s0 = sigNow, tok = imgToken;
     try {
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 20)));
-      const sdrC = libMakeBig(); if (!sdrC) throw new Error('no se pudo renderizar');
+      const sdrC = libMakeBig(1280); if (!sdrC) throw new Error('no se pudo renderizar');      // vista previa a 1280 px: basta para la pantalla; la exportación usa el tamaño completo
       const bw = Math.max(1, Math.round(sdrC.width / 4)), bh = Math.max(1, Math.round(sdrC.height / 4));
       const bC = renderBoost(bw, bh, sdrC);
       applyGeom(); draw();
@@ -8347,19 +8347,19 @@ var HDRB = null;
       await present();
     } catch (e) { console.error(e); stat.textContent = 'No se pudo calcular el HDR: ' + (e && e.message || e); applyGeom(); }
     busy = false;
-    if (mode && sigNow !== sigDone) timer = setTimeout(regen, 300);
+    if (mode && sigNow !== sigDone) timer = setTimeout(regen, 1200);
   }
   function onDraw() {
     if (!mode) return;
     const s = signature();
-    if (s !== sigNow) { sigNow = s; hide(); clearTimeout(timer); timer = setTimeout(regen, 650); return; }
+    if (s !== sigNow) { sigNow = s; hide(); clearTimeout(timer); timer = setTimeout(regen, 1600); return; }
     update();
   }
   const _rd = requestDraw;
   requestDraw = function () { _rd.apply(this, arguments); onDraw(); };
 
   let autoHdr = true;      // hdr31: en fotos que admiten HDR el interruptor arranca en HDR; si lo apagas (o la galería lo guardó apagado) se respeta
-  const autoOn = () => setTimeout(() => { try { if (autoHdr && !mode && avail()) setMode(true); } catch (e) { console.error(e); } }, 450);
+  const autoOn = () => setTimeout(() => { try { if (autoHdr && !mode && avail()) setMode(true); } catch (e) { console.error(e); } }, 1200);
   let held = null;         // estado HDR recordado de la galería (puede estar a la espera de que la foto admita HDR)
   window.hdrGet = () => mode ? { on: true, amt: +amt.value } : (autoHdr && !held && avail()) ? { on: true, amt: +amt.value } : (held && held.on ? { on: true, amt: held.amt } : { on: false, amt: +amt.value });
   window.hdrSet = (h, quiet) => { if (!h) return; if (!h.on) { autoHdr = false; if (mode) setMode(false); } held = { on: !!h.on, amt: h.amt || 100, quiet: !!quiet }; amt.value = 100; if (held.on && !quiet && avail()) setMode(true); };
