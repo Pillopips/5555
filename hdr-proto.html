@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prototipo HDR directo</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#000;color:#eee;font:14px/1.35 -apple-system,system-ui,sans-serif;overflow:hidden}
+  #app{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+  #top{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px}
+  #top b{flex:1;font-weight:600}
+  button,label.btn{border:0;border-radius:999px;background:#26262a;color:#eee;font:500 13px/1 inherit;padding:9px 14px;cursor:pointer}
+  button.on{background:#f2f2f3;color:#0b0b0c}
+  #stage{flex:1;min-height:0;position:relative}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#aaa}
+  #panel{padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:#111113}
+  .sl{display:grid;grid-template-columns:92px 1fr 46px;align-items:center;gap:8px;margin:5px 0}
+  .sl span:last-child{text-align:right;color:#9a9aa3;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:#fff;height:28px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+  #info{font:12px/1.4 ui-monospace,Menlo,monospace;color:#8fd;margin-top:6px;white-space:pre-wrap}
+  input[type=file]{display:none}
+  [hidden]{display:none!important}
+</style></head><body>
+<div id="app">
+  <div id="top"><b>Prototipo HDR directo (WebGPU)</b><button id="close" hidden>Cerrar</button></div>
+  <div id="stage"><canvas id="c"></canvas><div id="msg">Abre una foto para empezar.</div></div>
+  <div id="panel">
+    <div class="sl"><span>Exposición</span><input type="range" id="ev" min="-2" max="2" step="0.01" value="0"><span id="evv">0</span></div>
+    <div class="sl"><span>Contraste</span><input type="range" id="con" min="-0.5" max="0.5" step="0.01" value="0"><span id="conv">0</span></div>
+    <div class="sl"><span>Saturación</span><input type="range" id="sat" min="-1" max="1" step="0.01" value="0"><span id="satv">0</span></div>
+    <div class="sl"><span>Luces HDR</span><input type="range" id="hdr" min="0" max="3" step="0.01" value="1"><span id="hdrv">1.0</span></div>
+    <div class="row">
+      <label class="btn" for="file">Abrir foto</label><input type="file" id="file" accept="image/*">
+      <button id="mode" class="on">HDR</button>
+      <button id="gamma" class="on">Gamma sRGB</button>
+      <button id="bench">Medir fluidez</button>
+    </div>
+    <div id="info">Iniciando…</div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id), info=$('info'), log=[];
+const say=s=>{log.push(s); if(log.length>7) log.shift(); info.textContent=log.join('\n')};
+if(window.parent!==window){ $('close').hidden=false; $('close').onclick=()=>parent.postMessage('hdrproto-close','*'); }
+// El tamaño del lienzo entra por uniforme: se reescribe el sombreador con ese dato (más simple y sin segundo búfer)
+const SHADER=`
+struct U{ev:f32,con:f32,sat:f32,hdr:f32,ia:f32,cw:f32,ch:f32,lin:f32,sdr:f32,p0:f32,p1:f32,p2:f32};
+@group(0)@binding(0) var<uniform> u:U;
+@group(0)@binding(1) var smp:sampler;
+@group(0)@binding(2) var tex:texture_2d<f32>;
+struct VO{@builtin(position) p:vec4f};
+@vertex fn vs(@builtin(vertex_index) i:u32)->VO{var q=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));var o:VO;o.p=vec4f(q[i],0,1);return o;}
+fn s2l(c:vec3f)->vec3f{return select(pow((c+vec3f(0.055))/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));}
+fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec3f(0.055),a*12.92,a<=vec3f(0.0031308));return sign(c)*r;}
+@fragment fn fs(@builtin(position) pos:vec4f)->@location(0) vec4f{
+  let va=u.cw/u.ch;
+  let fit=select(vec2f(1.0,va/u.ia),vec2f(u.ia/va,1.0),va>u.ia);
+  let q=(pos.xy/vec2f(u.cw,u.ch)-vec2f(0.5))/fit+vec2f(0.5);
+  if(q.x<0.0||q.y<0.0||q.x>1.0||q.y>1.0){return vec4f(0.0,0.0,0.0,1.0);}
+  var c=s2l(textureSampleLevel(tex,smp,q,0.0).rgb)*exp2(u.ev);
+  c=0.18*pow(max(c/0.18,vec3f(0.0001)),vec3f(1.0+u.con));
+  let w=vec3f(0.2126,0.7152,0.0722);
+  var y=dot(c,w);
+  c=mix(vec3f(y),c,1.0+u.sat);
+  y=dot(c,w);
+  c=c*exp2(u.hdr*smoothstep(0.30,1.0,y));
+  let m=mat3x3f(vec3f(0.8225,0.0332,0.0171),vec3f(0.1774,0.9669,0.0724),vec3f(0.0,0.0,0.9108));
+  c=m*c;
+  if(u.sdr>0.5){c=clamp(c,vec3f(0.0),vec3f(1.0));}
+  if(u.lin<0.5){c=l2s(c);}
+  return vec4f(c,1.0);
+}`;
+let dev,ctx,pipe,bind,ubuf,tex,smp,ia=1,haveImg=false,hdrOn=true,gamma=true,cw=0,ch=0;
+const vals={ev:0,con:0,sat:0,hdr:1};
+function configure(){
+  ctx.configure({device:dev,format:'rgba16float',colorSpace:'display-p3',alphaMode:'opaque',toneMapping:{mode:hdrOn?'extended':'standard'}});
+}
+function resize(){
+  const c=$('c'),d=Math.min(devicePixelRatio||1,2),w=Math.max(2,Math.round(c.clientWidth*d)),h=Math.max(2,Math.round(c.clientHeight*d));
+  if(w!==c.width||h!==c.height){c.width=w;c.height=h;} cw=w;ch=h;
+}
+function uniforms(){
+  dev.queue.writeBuffer(ubuf,0,new Float32Array([vals.ev,vals.con,vals.sat,vals.hdr,ia,cw,ch,gamma?0:1,hdrOn?0:1,0,0,0]));
+}
+let drawing=false,pending=false,t0=0,lat=[];
+function draw(from){
+  if(!haveImg)return;
+  if(from!==undefined)t0=from;
+  if(drawing){pending=true;return;}
+  drawing=true; const tIn=t0||performance.now(); t0=0;
+  resize(); uniforms();
+  const e=dev.createCommandEncoder(),p=e.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
+  p.setPipeline(pipe);p.setBindGroup(0,bind);p.draw(3);p.end();dev.queue.submit([e.finish()]);
+  dev.queue.onSubmittedWorkDone().then(()=>{lat.push(performance.now()-tIn);if(lat.length>40)lat.shift();drawing=false;if(pending){pending=false;draw(performance.now());}});
+}
+window.__probe=async()=>{      // prueba: dibuja en una textura aparte y lee el píxel central (para verificar el sombreador sin pantalla)
+  const W=64,H=64,t=dev.createTexture({size:[W,H],format:'rgba16float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+  const cwS=cw,chS=ch;cw=W;ch=H;uniforms();cw=cwS;ch=chS;
+  const e=dev.createCommandEncoder(),p=e.beginRenderPass({colorAttachments:[{view:t.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
+  p.setPipeline(pipe);p.setBindGroup(0,bind);p.draw(3);p.end();
+  const buf=dev.createBuffer({size:512*H,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  e.copyTextureToBuffer({texture:t},{buffer:buf,bytesPerRow:512},[W,H]);dev.queue.submit([e.finish()]);
+  await buf.mapAsync(GPUMapMode.READ);const u16=new Uint16Array(buf.getMappedRange());
+  const h2f=h=>{const s=(h>>15)?-1:1,e=(h>>10)&31,m=h&1023;return e===0?s*Math.pow(2,-14)*(m/1024):e===31?s*Infinity:s*Math.pow(2,e-15)*(1+m/1024)};
+  const px=(x,y)=>[0,1,2].map(i=>+h2f(u16[(y*256+x*4)+i]).toFixed(3));
+  let mx=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++)for(let i=0;i<3;i++){const v=h2f(u16[y*256+x*4+i]);if(v>mx)mx=v;}
+  const r={centro:px(32,32),arriba:px(32,2),maximo:+mx.toFixed(2)};buf.unmap();uniforms();return r;
+};
+function stats(){const a=[...lat].sort((x,y)=>x-y);return a.length?{med:a[a.length>>1],max:a[a.length-1]}:null}
+async function init(){
+  if(!navigator.gpu){$('msg').textContent='Este navegador no tiene WebGPU.';say('Sin WebGPU');return}
+  const ad=await navigator.gpu.requestAdapter(); if(!ad){$('msg').textContent='WebGPU sin adaptador.';say('Sin adaptador WebGPU');return}
+  dev=await ad.requestDevice(); ctx=$('c').getContext('webgpu'); configure();
+  const mod=dev.createShaderModule({code:SHADER});
+  const info2=await mod.getCompilationInfo(); info2.messages.forEach(m=>say('WGSL '+m.type+': '+m.message+' (l.'+m.lineNum+')'));
+  pipe=dev.createRenderPipeline({layout:'auto',vertex:{module:mod,entryPoint:'vs'},fragment:{module:mod,entryPoint:'fs',targets:[{format:'rgba16float'}]},primitive:{topology:'triangle-list'}});
+  ubuf=dev.createBuffer({size:48,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  smp=dev.createSampler({magFilter:'linear',minFilter:'linear'});
+  say('WebGPU listo · pantalla HDR: '+matchMedia('(dynamic-range: high)').matches+' · margen: '+(('highDynamicRangeHeadroom' in screen)?screen.highDynamicRangeHeadroom:'n/d'));
+  new ResizeObserver(()=>draw()).observe($('c'));
+}
+async function openFile(f){
+  try{
+    let bmp=await createImageBitmap(f,{imageOrientation:'from-image',premultiplyAlpha:'none'});
+    const M=2560,k=Math.min(1,M/Math.max(bmp.width,bmp.height));
+    if(k<1){const b2=await createImageBitmap(bmp,{resizeWidth:Math.round(bmp.width*k),resizeHeight:Math.round(bmp.height*k),resizeQuality:'high'});bmp.close();bmp=b2;}
+    if(tex)tex.destroy();
+    tex=dev.createTexture({size:[bmp.width,bmp.height],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
+    dev.queue.copyExternalImageToTexture({source:bmp},{texture:tex},[bmp.width,bmp.height]);
+    ia=bmp.width/bmp.height; bind=dev.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ubuf}},{binding:1,resource:smp},{binding:2,resource:tex.createView()}]});
+    haveImg=true;$('msg').hidden=true;say('Foto: '+bmp.width+'×'+bmp.height+' (se usa a este tamaño)');draw(performance.now());
+  }catch(e){say('No se pudo abrir: '+(e.message||e))}
+}
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)openFile(f)};
+for(const id of ['ev','con','sat','hdr']){
+  const el=$(id),out=$(id+'v');
+  el.addEventListener('input',()=>{vals[id]=+el.value;out.textContent=(+el.value).toFixed(id==='hdr'?1:2).replace(/\.?0+$/,'')||'0';draw(performance.now());
+    const s=stats();if(s&&lat.length>5)info.textContent=log.join('\n')+'\nLatencia ajuste→pantalla: mediana '+s.med.toFixed(1)+' ms · peor '+s.max.toFixed(1)+' ms';});
+}
+$('mode').onclick=()=>{hdrOn=!hdrOn;$('mode').classList.toggle('on',hdrOn);$('mode').textContent=hdrOn?'HDR':'SDR';configure();draw(performance.now());};
+$('gamma').onclick=()=>{gamma=!gamma;$('gamma').classList.toggle('on',gamma);$('gamma').textContent=gamma?'Gamma sRGB':'Lineal';draw(performance.now());};
+$('bench').onclick=async()=>{
+  if(!haveImg){say('Abre una foto primero');return}
+  say('Midiendo 3 s moviendo la exposición…');
+  const t=performance.now();let n=0;
+  while(performance.now()-t<3000){vals.ev=Math.sin(n/12)*1.5;uniforms();resize();
+    const e=dev.createCommandEncoder(),p=e.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
+    p.setPipeline(pipe);p.setBindGroup(0,bind);p.draw(3);p.end();dev.queue.submit([e.finish()]);await dev.queue.onSubmittedWorkDone();await new Promise(r=>requestAnimationFrame(r));n++;}
+  vals.ev=+$('ev').value;draw(performance.now());
+  say('Fluidez: '+(n/3).toFixed(0)+' cuadros/s ('+cw+'×'+ch+' px, límite de pantalla ~60)');
+};
+init().catch(e=>say('Error: '+(e.message||e)));
+</script></body></html>
