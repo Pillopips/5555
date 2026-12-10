@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.10-hdr32">
+<meta name="app-version" content="2026.12.10-hdr33">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -842,7 +842,7 @@
     <div id="frame"><canvas id="cv" width="800" height="500"></canvas><svg id="guides" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div id="bcur" aria-hidden="true"><i></i></div>
     <div id="hdrLayer" aria-hidden="true"><div id="hdrClip"><img id="hdrImg" alt=""></div></div>
-    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
+    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
     <div id="bypass">Original</div>
     <div id="toast" role="status" aria-live="polite"><span></span><button hidden></button></div>
     <div id="zoombar">
@@ -7265,13 +7265,17 @@ async function libHiLoad(card){
 function libSchedule(now){
   if (!libId || !libOK) return;
   libVer++;
-  clearTimeout(libTimer); libTimer = setTimeout(libTick, now ? 40 : 2400);
+  clearTimeout(libTimer); libTimer = setTimeout(() => libTick(!!now), now ? 40 : 2400);
 }
-function libTick(){
+let libThumbT = 0;
+function libTick(full){
   libTimer = 0;
   if (!libId) return;
-  if (hDown || libBusy) { libTimer = setTimeout(libTick, 600); return; }     // no a mitad de un gesto
-  libSave(true);
+  if (hDown || libBusy) { libTimer = setTimeout(() => libTick(full), 600); return; }     // no a mitad de un gesto
+  clearTimeout(libThumbT);
+  if (full === true) { libSave(true); return; }
+  libSave(false);      // solo los ajustes: no cuesta nada
+  libThumbT = setTimeout(() => { libThumbT = 0; if (libId && !hDown && !libBusy) libSave(true); }, 12000);      // la miniatura (renderiza a 2048 px) solo cuando llevas rato quieto; al salir de la foto se guarda siempre
 }
 function libSave(withThumb){
   clearTimeout(libTimer); libTimer = 0;
@@ -8347,17 +8351,21 @@ var HDRB = null;
       await present();
     } catch (e) { console.error(e); stat.textContent = 'No se pudo calcular el HDR: ' + (e && e.message || e); applyGeom(); }
     busy = false;
-    if (mode && sigNow !== sigDone) timer = setTimeout(regen, 1200);
+    if (mode && sigNow !== sigDone) { want = false; hide(); stat.textContent = STALE; }
   }
   function onDraw() {
     if (!mode) return;
+    if (!want) { if (layer.classList.contains('on')) hide(); return; }      // sin vista previa pedida: ni siquiera se compara la firma, así editar no cuesta nada
     const s = signature();
-    if (s !== sigNow) { sigNow = s; hide(); clearTimeout(timer); timer = setTimeout(regen, 1600); return; }
+    if (s !== sigNow) { sigNow = s; want = false; cache = null; hide(); clearTimeout(timer); stat.textContent = STALE; return; }
     update();
   }
+  function wantPreview() { if (!mode || !hasImage) return; want = true; sigNow = signature(); sigDone = ''; cache = null; stat.textContent = 'Calculando HDR…'; regen(); }
   const _rd = requestDraw;
   requestDraw = function () { _rd.apply(this, arguments); onDraw(); };
 
+  let want = false;        // hdr33: ¿se quiere vista previa HDR ahora mismo? (solo tras «Ver» o al pulsar el interruptor; cualquier cambio la descarta)
+  const STALE = 'Se exportará en HDR · «Ver» muestra la vista previa';
   let autoHdr = true;      // hdr31: en fotos que admiten HDR el interruptor arranca en HDR; si lo apagas (o la galería lo guardó apagado) se respeta
   const autoOn = () => setTimeout(() => { try { if (autoHdr && !mode && avail()) setMode(true); } catch (e) { console.error(e); } }, 1200);
   let held = null;         // estado HDR recordado de la galería (puede estar a la espera de que la foto admita HDR)
@@ -8371,16 +8379,18 @@ var HDRB = null;
     sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.m === 'hdr') === on));
     bar.classList.toggle('on', on);
     if (!on) { hide(); clearTimeout(timer); return; }
-    sigNow = signature(); sigDone = ''; cache = null; stat.textContent = 'Calculando HDR…'; regen();
+    sigNow = signature(); sigDone = ''; cache = null;
+    if (want) { stat.textContent = 'Calculando HDR…'; regen(); } else stat.textContent = STALE;
   }
-  sw.querySelectorAll('button').forEach(b => { b.onclick = () => { autoHdr = false; setMode(b.dataset.m === 'hdr'); try { libSchedule(); } catch (e) {} }; });
+  sw.querySelectorAll('button').forEach(b => { b.onclick = () => { autoHdr = false; want = b.dataset.m === 'hdr'; setMode(b.dataset.m === 'hdr'); try { libSchedule(); } catch (e) {} }; });
+  document.getElementById('hdrView').onclick = () => wantPreview();
   let amtT = 0;
   amt.addEventListener('input', () => { clearTimeout(amtT); amtT = setTimeout(() => { if (mode && cache) present(); }, 90); try { libSchedule(); } catch (e) {} });
   stage.addEventListener('scroll', () => update());
   addEventListener('resize', () => { if (mode) update(); });
 
   window.hdrOnLoad = function () {       // cada foto nueva empieza en SDR; el interruptor solo aparece si la foto admite realce
-    setMode(false); cache = null; sigDone = ''; hide();
+    setMode(false); want = false; cache = null; sigDone = ''; hide();
     if (url) { URL.revokeObjectURL(url); url = null; }
     if (boostTex) { gl.deleteTexture(boostTex); boostTex = null; boostFor = null; }
     sw.classList.toggle('show', avail());
