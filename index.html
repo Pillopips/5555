@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.11-hdr40">
+<meta name="app-version" content="2026.12.13-hdr41">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -74,6 +74,8 @@
   #hdrBar input{width:96px;accent-color:#fff}
   #hdrBar button{border:0;border-radius:8px;background:#ececf0;color:#1a1a1d;font:700 11.5px/1 inherit;padding:7px 10px;cursor:pointer}
   #hdrBar label,#hdrDl{display:none!important}
+  #hdrBodyW{display:inline-flex;align-items:center;gap:6px}
+  #hdrBodyV{font-style:normal;min-width:2.4em;opacity:.8}
   #ptitle.crop-ok{cursor:pointer;pointer-events:auto;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
   #hdrStat{color:#b9b9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #doc{display:flex;flex-direction:column;min-width:0;margin-left:6px;line-height:1.25}
@@ -843,7 +845,7 @@
     <div id="frame"><canvas id="cv" width="800" height="500"></canvas><svg id="guides" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div id="bcur" aria-hidden="true"><i></i></div>
     <div id="hdrLayer" aria-hidden="true"><div id="hdrClip"><img id="hdrImg" alt=""></div></div>
-    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
+    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><span id="hdrBodyW" title="Copia el reparto de luz del HDR de VSCO: sube las sombras y baja los medios solo en pantallas HDR. La foto SDR no cambia. 0 = apagado">Cuerpo <input type="range" id="hdrBody" min="0" max="100" step="5" value="0"><i id="hdrBodyV">0</i></span><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
     <div id="bypass">Original</div>
     <div id="toast" role="status" aria-live="polite"><span></span><button hidden></button></div>
     <div id="zoombar">
@@ -8235,11 +8237,21 @@ var HDRB = null;
   const MIN_FRAC = 0;                 // fracción mínima de la imagen con realce para ofrecer HDR
   let mode = false, boostTex = null, boostFor = null, cache = null, sigNow = '', sigDone = '', timer = 0, busy = false, url = null, tokImg = 0, preT = 0;
   const avail = () => !!(hasImage && HDRB && HDRB.frac >= MIN_FRAC);      // hdr18: cualquier foto con datos HDR (DNG, HEIC nativo); el realce de luces siempre se calcula
+  /* hdr41 «Cuerpo HDR»: curva medida en el HDR de VSCO (pasos de luz según el brillo ya codificado en sRGB). Sube las sombras (hasta +0,9), baja los medios (hasta −0,77)
+     y se suma al realce de luces. Solo va en el mapa de ganancia: la base SDR queda igual. */
+  let bodyK = 0, bodySigned = true;
+  try { bodyK = Math.max(0, Math.min(1, (+localStorage.getItem('hdrBody') || 0) / 100)); } catch (e) {}
+  const BODY_MIN = -0.78, BODY_MAX = 0.9;
+  const bss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const bodyCurve = e => 0.9 * (1 - bss(0.08, 0.24, e)) - 0.77 * bss(0.2, 0.5, e) * (1 - bss(0.62, 0.9, e));
+  const l2sv = v => v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  const bodyRange = () => ({ gmin: bodySigned ? BODY_MIN * bodyK : 0, gmax: gmax() + BODY_MAX * bodyK });
   const gmax = () => 1 * (+amt.value / 100);      // hdr37: el realce máximo es de 1 paso (×2) a intensidad 100 %, igual que en el prototipo
   /* ---------- HDR en vivo (WebGPU) ---------- */
   const gpu = { ok: false, tried: false, dev: null, ctx: null, cvg: null, pipe: null, ubuf: null, tex: null, bind: null, w: 0, h: 0 };
   const GWGSL = `
-struct U{gain:f32,p0:f32,p1:f32,p2:f32};
+struct U{gain:f32,body:f32,p1:f32,p2:f32};
+fn bss(a:f32,b:f32,x:f32)->f32{let t=clamp((x-a)/(b-a),0.0,1.0);return t*t*(3.0-2.0*t);}
 @group(0)@binding(0) var<uniform> u:U;
 @group(0)@binding(1) var tex:texture_2d<f32>;
 struct VO{@builtin(position) p:vec4f};
@@ -8250,7 +8262,9 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
   let s=textureLoad(tex,vec2i(pos.xy),0);
   var c=s2l(s.rgb);
   let y=dot(c,vec3f(0.2126,0.7152,0.0722));
-  c=c*exp2(u.gain*smoothstep(0.30,1.0,y));
+  let e=l2s(vec3f(y)).x;
+  let g=u.gain*smoothstep(0.30,1.0,y)+u.body*(0.9*(1.0-bss(0.08,0.24,e))-0.77*bss(0.2,0.5,e)*(1.0-bss(0.62,0.9,e)));
+  c=c*exp2(g);
   let m=mat3x3f(vec3f(0.8225,0.0332,0.0171),vec3f(0.1774,0.9669,0.0724),vec3f(0.0,0.0,0.9108));
   c=l2s(m*c);
   return vec4f(c*s.a,s.a);
@@ -8291,7 +8305,7 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
     }
     if (gpu.cvg.width !== W || gpu.cvg.height !== H) { gpu.cvg.width = W; gpu.cvg.height = H; }
     dev.queue.copyExternalImageToTexture({ source: cv }, { texture: gpu.tex }, [W, H]);
-    dev.queue.writeBuffer(gpu.ubuf, 0, new Float32Array([gmax(), 0, 0, 0]));
+    dev.queue.writeBuffer(gpu.ubuf, 0, new Float32Array([gmax(), bodyK, 0, 0]));
     const e = dev.createCommandEncoder(), view = target || gpu.ctx.getCurrentTexture().createView();
     const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
     p.setPipeline(gpu.pipe); p.setBindGroup(0, gpu.bind); p.draw(3); p.end();
@@ -8307,16 +8321,16 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
   const XMPNS = te.encode('http://ns.adobe.com/xap/1.0/\0'), ISONS = te.encode('urn:iso:std:iso:ts:21496:-1\0');
   const frac = (n, d, signed) => { const o = new Uint8Array(8), dv = new DataView(o.buffer); if (signed) dv.setInt32(0, n); else dv.setUint32(0, n); dv.setUint32(4, d); return o; };
   const f6 = v => (+v.toFixed(4)).toString();
-  const xmpGain = g => te.encode('<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="editor-fotos"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
-    '<rdf:Description rdf:about="" xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" hdrgm:GainMapMin="0" hdrgm:GainMapMax="' + f6(g) + '" hdrgm:Gamma="1" ' +
-    'hdrgm:OffsetSDR="0.015625" hdrgm:OffsetHDR="0.015625" hdrgm:HDRCapacityMin="0" hdrgm:HDRCapacityMax="' + f6(g) + '" hdrgm:BaseRenditionIsHDR="False"/></rdf:RDF></x:xmpmeta>');
+  const xmpGain = (g, n, off) => te.encode('<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="editor-fotos"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+    '<rdf:Description rdf:about="" xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" hdrgm:GainMapMin="' + f6(n) + '" hdrgm:GainMapMax="' + f6(g) + '" hdrgm:Gamma="1" ' +
+    'hdrgm:OffsetSDR="' + off + '" hdrgm:OffsetHDR="' + off + '" hdrgm:HDRCapacityMin="0" hdrgm:HDRCapacityMax="' + f6(g) + '" hdrgm:BaseRenditionIsHDR="False"/></rdf:RDF></x:xmpmeta>');
   const xmpPrimary = n => te.encode('<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="editor-fotos"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
     '<rdf:Description rdf:about="" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0">' +
     '<Container:Directory><rdf:Seq><rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="Primary" Item:Mime="image/jpeg"/></rdf:li>' +
     '<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="' + n + '"/></rdf:li></rdf:Seq></Container:Directory>' +
     '</rdf:Description></rdf:RDF></x:xmpmeta>');
-  const isoGain = g => { const m = Math.round(g * 1000);
-    return cat(new Uint8Array(5), frac(0, 1, true), frac(m, 1000, true), frac(0, 1, true), frac(m, 1000, true), frac(1, 1, false), frac(1, 64, true), frac(1, 64, true)); };
+  const isoGain = (g, n, od) => { const m = Math.round(g * 1000), mn = Math.round(n * 1000);
+    return cat(new Uint8Array(5), frac(0, 1, true), frac(m, 1000, true), frac(mn, 1000, true), frac(m, 1000, true), frac(1, 1, false), frac(1, od, true), frac(1, od, true)); };
   function mpf(pl, gl_, go) {
     const o = new Uint8Array(86), dv = new DataView(o.buffer); let p = 0;
     o.set([0x4D, 0x50, 0x46, 0], 0); p = 4;
@@ -8331,8 +8345,9 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
     return o;
   }
   const afterSoi = (j, segs) => cat(j.subarray(0, 2), ...segs, j.subarray(2));
-  function assemble(sdr, gm, g) {
-    const gmj = afterSoi(gm, [seg(0xE1, cat(XMPNS, xmpGain(g))), seg(0xE2, cat(ISONS, isoGain(g)))]);
+  function assemble(sdr, gm, g, gmin) {
+    gmin = gmin || 0; const so = gmin < 0 || bodyK > 0;      // con «Cuerpo» el desplazamiento es casi cero, como el de VSCO (así la ganancia es la nominal también en sombras)
+    const gmj = afterSoi(gm, [seg(0xE1, cat(XMPNS, xmpGain(g, gmin, so ? '0.00001' : '0.015625'))), seg(0xE2, cat(ISONS, isoGain(g, gmin, so ? 100000 : 64)))]);
     const xp = seg(0xE1, cat(XMPNS, xmpPrimary(gmj.length))), iso = seg(0xE2, cat(ISONS, new Uint8Array(4)));
     const plen = sdr.length + xp.length + iso.length + seg(0xE2, mpf(0, 0, 0)).length;
     const start = 2 + xp.length + iso.length + 4 + 4;              // inicio del encabezado MPF: los desplazamientos se miden desde ahí
@@ -8366,11 +8381,17 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
     const sd = tc.getImageData(0, 0, bw, bh).data, n = bw * bh, Y = new Float32Array(n), hist = new Uint32Array(256);
     const s2l = new Float32Array(256); for (let q = 0; q < 256; q++) { const v = q / 255; s2l[q] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
     for (let i = 0, k = 0; k < n; i += 4, k++) Y[k] = 0.2126 * s2l[sd[i]] + 0.7152 * s2l[sd[i + 1]] + 0.0722 * s2l[sd[i + 2]];      // luz lineal: es lo que usa el HDR en vivo
-    const oc = o.getContext('2d', { willReadFrequently: true }), od = oc.getImageData(0, 0, bw, bh), d = od.data;
+    const oc = o.getContext('2d', { willReadFrequently: true }), od = oc.getImageData(0, 0, bw, bh), d = od.data, rg = bodyRange();
     for (let i = 0, k = 0; k < n; i += 4, k++) {
       let w = (Y[k] - 0.30) / 0.70; w = w < 0 ? 0 : w > 1 ? 1 : w; w = w * w * (3 - 2 * w);      // misma curva que el HDR en vivo
       const al = d[i + 3] / 255;      // el marco sale transparente en el mapa: no recibe realce
-      const v = Math.max(d[i], Math.round(w * 255 * al)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      let v = Math.max(d[i], Math.round(w * 255 * al));
+      if (bodyK > 0) {      // hdr41: el mapa pasa a llevar también el «cuerpo» (puede ser negativo): 0..255 = gmin..gmax
+        let b = bodyCurve(l2sv(Y[k])); if (!bodySigned && b < 0) b = 0;
+        const G = v / 255 * gmax() + bodyK * b * al;
+        v = Math.max(0, Math.min(255, Math.round(255 * (G - rg.gmin) / (rg.gmax - rg.gmin))));
+      }
+      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
     }
     oc.putImageData(od, 0, 0);
   }
@@ -8414,11 +8435,11 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
   }
   async function present() {
     if (!cache) return;
-    const bytes = assemble(cache.sdr, cache.gm, gmax());
+    const rg = bodyRange(), bytes = assemble(cache.sdr, cache.gm, rg.gmax, rg.gmin);
     const u = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })), old = url; url = u;
     img.src = u; try { await img.decode(); } catch (e) {}
     if (old) URL.revokeObjectURL(old);
-    stat.textContent = 'Realce hasta ×' + Math.pow(2, gmax()).toFixed(1).replace(/\.0$/, '') + ' · ' + Math.round(bytes.length / 1024) + ' KB';
+    stat.textContent = 'Realce hasta ×' + Math.pow(2, rg.gmax).toFixed(1).replace(/\.0$/, '') + ' · ' + Math.round(bytes.length / 1024) + ' KB';
     update();
   }
   async function regen() {
@@ -8479,6 +8500,15 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
   document.getElementById('hdrView').onclick = () => wantPreview();
   let amtT = 0;
   amt.addEventListener('input', () => { clearTimeout(amtT); amtT = setTimeout(() => { if (mode && cache) present(); }, 90); try { libSchedule(); } catch (e) {} });
+  const bodyIn = document.getElementById('hdrBody'), bodyV = document.getElementById('hdrBodyV');
+  const bodyShow = () => { bodyV.textContent = bodyIn.value === '0' ? 'Apagado' : bodyIn.value + ' %'; };
+  bodyIn.value = Math.round(bodyK * 100); bodyShow();
+  bodyIn.addEventListener('input', () => {
+    bodyK = (+bodyIn.value) / 100; bodyShow();
+    try { localStorage.setItem('hdrBody', bodyIn.value); } catch (e) {}
+    if (gpu.ok) requestDraw(); else if (mode) { want = false; cache = null; hide(); stat.textContent = STALE; }
+    try { libSchedule(); } catch (e) {}
+  });
   stage.addEventListener('scroll', () => update());
   addEventListener('resize', () => { if (mode) update(); });
 
@@ -8503,6 +8533,8 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
     toast('Preparando HDR…', { ms: 0 });
     await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
     try {
+      bodySigned = true;
+      if (bodyK > 0 && window.__nativeHdr && window.__nativeNegOK) bodySigned = await window.__nativeNegOK();      // iOS: la app antigua no entiende ganancias negativas
       curGeom = withCanvas(geom(), true); curGeom.fk = 'full';
       const G = curGeom, bw = Math.max(1, Math.round(G.w / 4)), bh = Math.max(1, Math.round(G.h / 4));
       renderFull();
@@ -8511,7 +8543,8 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
       applyGeom();
       const sb = await pS, gb = await toBlobP(bC, 0.92);
       const sdr = tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm = new Uint8Array(await gb.arrayBuffer());
-      const out = new Blob([assemble(sdr, gm, gmax())], { type: 'image/jpeg' });
+      const rng = bodyRange(); bodySigned = true;
+      const out = new Blob([assemble(sdr, gm, rng.gmax, rng.gmin)], { type: 'image/jpeg' });
       let note = '';
       try {      // cuánto realce lleva el mapa que se acaba de generar (para poder comparar con la copia SDR)
         const bm = await createImageBitmap(gb), tc = document.createElement('canvas'); tc.width = bm.width; tc.height = bm.height;
@@ -8520,7 +8553,7 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
         for (let i = 0; i < dd.length; i += 4) { const st = dd[i] / 255 * gx; sm += st; if (st >= 0.25) c1++; if (st >= 1) c2++; }
         note = ''; const _unused = 'Realce HDR: ' + Math.round(100 * c1 / nn) + ' % de la foto sube más de ¼ de paso, ' + Math.round(100 * c2 / nn) + ' % más de 1 paso (media ' + (sm / nn).toFixed(2).replace('.', ',') + ')';
       } catch (e) {}
-      if (window.__nativeHdr) { await window.__nativeHdr(sdr, gm, gmax(), out, fileName + '-HDR.jpg'); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería (también desde el botón de la barra: un <a download> dejaría la ventana de la app atrapada en la foto)
+      if (window.__nativeHdr) { await window.__nativeHdr(sdr, gm, rng.gmax, out, fileName + '-HDR.jpg', rng.gmin); return; }   // app nativa: el puente guarda el HDR en Fotos/Galería (también desde el botón de la barra: un <a download> dejaría la ventana de la app atrapada en la foto)
       if (asDownload) { const how = downloadBlob(out, fileName + '-HDR.jpg'); toast(how === 'viewer' ? 'Mantén pulsada la foto y elige «Añadir a Fotos»' : 'HDR descargado: ábrelo en Archivos'); }
       else await deliverFile(out, fileName + '-HDR.jpg', 'image/jpeg');
     } catch (e) { console.error(e); applyGeom(); toast('No se pudo exportar en HDR: ' + (e && e.message || e)); }
