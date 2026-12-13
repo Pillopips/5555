@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.13-hdr42">
+<meta name="app-version" content="2026.12.13-hdr44">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4932,6 +4932,40 @@ function sniffImageKind(u){
   }
   return null;
 }
+/* hdr44: Exif de la foto original (HEIC de iPhone o JPEG), con la MakerNote de Apple, para el JPEG HDR. Devuelve «Exif\0\0» + TIFF con la orientación a 1, o null. */
+async function origExifOf(file, isHeic) {
+  try {
+    const u8 = new Uint8Array(await file.slice(0, Math.min(file.size, 4 << 20)).arrayBuffer()), dv = new DataView(u8.buffer);
+    const tag4 = o => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+    let ex = null;
+    if (isHeic) {
+      const boxes = (s, e) => { const out = []; let p = s; while (p + 8 <= e) { let sz = dv.getUint32(p), h = 8; if (sz === 1) { sz = Number(dv.getBigUint64(p + 8)); h = 16; } else if (sz === 0) sz = e - p; if (sz < h) break; out.push([tag4(p + 4), p + h, p + sz]); p += sz; } return out; };
+      const meta = boxes(0, u8.length).find(b => b[0] === 'meta'); if (!meta) return null;
+      const kids = boxes(meta[1] + 4, meta[2]); let exId = -1;
+      const iinf = kids.find(b => b[0] === 'iinf');
+      if (iinf) { const v = u8[iinf[1]]; let p = iinf[1] + (v === 0 ? 6 : 8);
+        for (const b of boxes(p, iinf[2])) if (b[0] === 'infe') { const ver = u8[b[1]]; if (ver >= 2) { let id, q; if (ver === 2) { id = dv.getUint16(b[1] + 4); q = b[1] + 6; } else { id = dv.getUint32(b[1] + 4); q = b[1] + 8; } if (tag4(q + 2) === 'Exif') exId = id; } } }
+      const iloc = kids.find(b => b[0] === 'iloc'); if (!iloc || exId < 0) return null;
+      const v = u8[iloc[1]]; let p = iloc[1] + 4; const x = u8[p++], y = u8[p++], osz = x >> 4, lsz = x & 15, bsz = y >> 4, isz = y & 15;
+      const rd = (q, k) => { let r = 0; for (let i = 0; i < k; i++) r = r * 256 + u8[q + i]; return r; };
+      let n; if (v < 2) { n = dv.getUint16(p); p += 2; } else { n = dv.getUint32(p); p += 4; }
+      for (let i = 0; i < n; i++) {
+        let id; if (v < 2) { id = dv.getUint16(p); p += 2; } else { id = dv.getUint32(p); p += 4; }
+        let cm = 0; if (v === 1 || v === 2) { cm = dv.getUint16(p) & 15; p += 2; }
+        p += 2; const base = rd(p, bsz); p += bsz; const ec = dv.getUint16(p); p += 2;
+        for (let j = 0; j < ec; j++) { if ((v === 1 || v === 2) && isz) p += isz; const o = rd(p, osz); p += osz; const l = rd(p, lsz); p += lsz;
+          if (id === exId && cm === 0 && j === 0 && base + o + l <= u8.length) { const d = u8.subarray(base + o, base + o + l), skip = dv.getUint32(base + o); ex = d.slice(4 + (skip === 6 ? 0 : skip - 6 + 0)); if (skip !== 6) ex = d.slice(4 + skip - 6 < 0 ? 4 : 4); } }
+      }
+      if (ex) { const hd = String.fromCharCode(...ex.subarray(0, 4)); if (hd !== 'Exif') ex = null; }
+    } else if (u8[0] === 0xFF && u8[1] === 0xD8) {
+      let p = 2; while (p + 4 < u8.length && u8[p] === 0xFF) { const m = u8[p + 1], L = dv.getUint16(p + 2); if (m === 0xE1 && tag4(p + 4) === 'Exif') { ex = u8.slice(p + 4, p + 2 + L); break; } if (m === 0xDA) break; p += 2 + L; }
+    }
+    if (!ex || ex.length > 60000) return null;
+    const be = ex[6] === 0x4D, tv = new DataView(ex.buffer, ex.byteOffset + 6), g16 = o => tv.getUint16(o, !be), i0 = tv.getUint32(4, !be);
+    if (i0 + 2 < tv.byteLength) { const nn = g16(i0); for (let i = 0; i < nn; i++) { const o = i0 + 2 + i * 12; if (g16(o) === 0x0112) { tv.setUint16(o + 8, 1, !be); break; } } }
+    return ex;
+  } catch (e) { console.warn('Exif original', e); return null; }
+}
 async function loadFileCore(file){
   try { frReadMeta(file); } catch (er) { }
   if (!file) return;
@@ -4957,6 +4991,7 @@ async function loadFileCore0(file, D){
   }
   const heic = !raw && await looksLikeHeic(file);
   window.__lastHeic = heic ? file : null;
+  window.__origExif = null; origExifOf(file, heic).then(x => { window.__origExif = x; });
   if (!raw && !heic && !fakeNote && !(file.type || '').startsWith('image/')) return;
   fileName = (file.name || 'foto').replace(/\.[^.]+$/, '');
   let bmp, rawNote = fakeNote, dng = null;
@@ -8365,9 +8400,10 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
     gmin = gmin || 0; const so = gmin < 0 || bodyK > 0;      // con «Cuerpo» el desplazamiento es casi cero, como el de VSCO (así la ganancia es la nominal también en sombras)
     const gmj = afterSoi(gm, [seg(0xE1, cat(XMPNS, xmpGain(g, gmin, so ? '0.00001' : '0.015625'))), seg(0xE2, cat(ISONS, isoGain(g, gmin, so ? 100000 : 64)))]);
     const xp = seg(0xE1, cat(XMPNS, xmpPrimary(gmj.length))), iso = seg(0xE2, cat(ISONS, new Uint8Array(4)));
-    const plen = sdr.length + xp.length + iso.length + seg(0xE2, mpf(0, 0, 0)).length;
-    const start = 2 + xp.length + iso.length + 4 + 4;              // inicio del encabezado MPF: los desplazamientos se miden desde ahí
-    const primary = afterSoi(sdr, [xp, iso, seg(0xE2, mpf(plen, gmj.length, plen - start))]);
+    const exs = window.__origExif ? seg(0xE1, window.__origExif) : new Uint8Array(0);      // hdr44: Exif original (MakerNote de Apple) delante de todo
+    const plen = sdr.length + exs.length + xp.length + iso.length + seg(0xE2, mpf(0, 0, 0)).length;
+    const start = 2 + exs.length + xp.length + iso.length + 4 + 4;              // inicio del encabezado MPF: los desplazamientos se miden desde ahí
+    const primary = afterSoi(sdr, [exs, xp, iso, seg(0xE2, mpf(plen, gmj.length, plen - start))]);
     return cat(primary, gmj);
   }
 
