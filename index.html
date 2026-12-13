@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.13-hdr41">
+<meta name="app-version" content="2026.12.13-hdr42">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -845,7 +845,7 @@
     <div id="frame"><canvas id="cv" width="800" height="500"></canvas><svg id="guides" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div id="bcur" aria-hidden="true"><i></i></div>
     <div id="hdrLayer" aria-hidden="true"><div id="hdrClip"><img id="hdrImg" alt=""></div></div>
-    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><span id="hdrBodyW" title="Copia el reparto de luz del HDR de VSCO: sube las sombras y baja los medios solo en pantallas HDR. La foto SDR no cambia. 0 = apagado">Cuerpo <input type="range" id="hdrBody" min="0" max="100" step="5" value="0"><i id="hdrBodyV">0</i></span><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
+    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><span id="hdrBodyW" title="Copia el reparto de luz del HDR de VSCO: sube las sombras y baja los medios en pantallas HDR. El archivo HDR lleva una base con los medios más oscuros (como el de VSCO); la foto SDR normal no cambia. 0 = apagado">Cuerpo <input type="range" id="hdrBody" min="0" max="100" step="5" value="0"><i id="hdrBodyV">0</i></span><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
     <div id="bypass">Original</div>
     <div id="toast" role="status" aria-live="polite"><span></span><button hidden></button></div>
     <div id="zoombar">
@@ -8239,7 +8239,23 @@ var HDRB = null;
   const avail = () => !!(hasImage && HDRB && HDRB.frac >= MIN_FRAC);      // hdr18: cualquier foto con datos HDR (DNG, HEIC nativo); el realce de luces siempre se calcula
   /* hdr41 «Cuerpo HDR»: curva medida en el HDR de VSCO (pasos de luz según el brillo ya codificado en sRGB). Sube las sombras (hasta +0,9), baja los medios (hasta −0,77)
      y se suma al realce de luces. Solo va en el mapa de ganancia: la base SDR queda igual. */
-  let bodyK = 0, bodySigned = true;
+  let bodyK = 0, bodySigned = false;      // hdr42: la ganancia nunca es negativa: la parte que baja los medios va dentro de la base del archivo HDR
+  /* Copia la foto con los medios bajados (factor 2^(Cuerpo·mínimo(curva,0)) en luz lineal): es la base SDR del archivo HDR; al sumarle la ganancia sale el reparto de VSCO. */
+  function baseBlob(srcC, qual) {
+    const w = srcC.width, h = srcC.height, t = document.createElement('canvas'); t.width = w; t.height = h;
+    const c = t.getContext('2d', { willReadFrequently: true }); c.drawImage(srcC, 0, 0);
+    const NL = 8192, s2l = new Float32Array(256), fl = new Float32Array(NL + 1), l2b = new Uint8Array(4097);
+    for (let i = 0; i < 256; i++) { const v = i / 255; s2l[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    for (let i = 0; i <= NL; i++) fl[i] = Math.pow(2, bodyK * Math.min(bodyCurve(l2sv(i / NL)), 0));
+    for (let i = 0; i <= 4096; i++) l2b[i] = Math.max(0, Math.min(255, Math.round(255 * l2sv(i / 4096))));
+    const im = c.getImageData(0, 0, w, h), d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = s2l[d[i]], g = s2l[d[i + 1]], b = s2l[d[i + 2]], y = 0.2126 * r + 0.7152 * g + 0.0722 * b, f = fl[(y * NL + 0.5) | 0] * 4096;
+      d[i] = l2b[(r * f + 0.5) | 0]; d[i + 1] = l2b[(g * f + 0.5) | 0]; d[i + 2] = l2b[(b * f + 0.5) | 0];
+    }
+    c.putImageData(im, 0, 0);
+    return new Promise(res => t.toBlob(res, 'image/jpeg', qual));
+  }
   try { bodyK = Math.max(0, Math.min(1, (+localStorage.getItem('hdrBody') || 0) / 100)); } catch (e) {}
   const BODY_MIN = -0.78, BODY_MAX = 0.9;
   const bss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -8455,7 +8471,7 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
       const bw = Math.max(1, Math.round(sdrC.width / 4)), bh = Math.max(1, Math.round(sdrC.height / 4));
       const bC = renderBoost(bw, bh, sdrC);
       applyGeom(); draw();
-      const [sb, gb] = await Promise.all([toBlobP(sdrC, 0.92), toBlobP(bC, 0.92)]);
+      const [sb, gb] = await Promise.all([bodyK > 0 ? baseBlob(sdrC, 0.92) : toBlobP(sdrC, 0.92), toBlobP(bC, 0.92)]);
       if (tok !== imgToken) { busy = false; return; }
       cache = { sdr: tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm: new Uint8Array(await gb.arrayBuffer()), w: sdrC.width, h: sdrC.height };
       sigDone = s0; tokImg = tok;
@@ -8533,17 +8549,15 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
     toast('Preparando HDR…', { ms: 0 });
     await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
     try {
-      bodySigned = true;
-      if (bodyK > 0 && window.__nativeHdr && window.__nativeNegOK) bodySigned = await window.__nativeNegOK();      // iOS: la app antigua no entiende ganancias negativas
       curGeom = withCanvas(geom(), true); curGeom.fk = 'full';
       const G = curGeom, bw = Math.max(1, Math.round(G.w / 4)), bh = Math.max(1, Math.round(G.h / 4));
       renderFull();
-      const pS = toBlobP(cv, 0.95);                                  // toBlob toma la copia en este mismo instante
+      const pS = bodyK > 0 ? baseBlob(cv, 0.95) : toBlobP(cv, 0.95);                                  // toBlob toma la copia en este mismo instante
       const bC = renderBoost(bw, bh);
       applyGeom();
       const sb = await pS, gb = await toBlobP(bC, 0.92);
       const sdr = tagSRGB(new Uint8Array(await sb.arrayBuffer()), 'image/jpeg'), gm = new Uint8Array(await gb.arrayBuffer());
-      const rng = bodyRange(); bodySigned = true;
+      const rng = bodyRange();
       const out = new Blob([assemble(sdr, gm, rng.gmax, rng.gmin)], { type: 'image/jpeg' });
       let note = '';
       try {      // cuánto realce lleva el mapa que se acaba de generar (para poder comparar con la copia SDR)
