@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.13-hdr44">
+<meta name="app-version" content="2026.12.14-hdr46">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -845,7 +845,7 @@
     <div id="frame"><canvas id="cv" width="800" height="500"></canvas><svg id="guides" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div id="bcur" aria-hidden="true"><i></i></div>
     <div id="hdrLayer" aria-hidden="true"><div id="hdrClip"><img id="hdrImg" alt=""></div></div>
-    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><span id="hdrBodyW" title="Copia el reparto de luz del HDR de VSCO: sube las sombras y baja los medios en pantallas HDR. El archivo HDR lleva una base con los medios más oscuros (como el de VSCO); la foto SDR normal no cambia. 0 = apagado">Cuerpo <input type="range" id="hdrBody" min="0" max="100" step="5" value="0"><i id="hdrBodyV">0</i></span><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
+    <div id="hdrBar"><b>HDR</b><span id="hdrStat">…</span><label>Intensidad <input type="range" id="hdrAmt" min="25" max="200" step="5" value="100"></label><span id="hdrBodyW" title="Aplica a la foto HDR exportada la curva de tono de la base del HDR de VSCO (negros levantados, medios más planos, luces fuertes). El SDR normal no cambia. 0 = apagado">Cuerpo <input type="range" id="hdrBody" min="0" max="100" step="5" value="0"><i id="hdrBodyV">0</i></span><button type="button" id="hdrView" title="Calcula la vista previa HDR de esta edición">Ver</button><button type="button" id="hdrDl" title="Descarga el JPEG HDR a Archivos sin pasar por la hoja de compartir">Descargar</button></div>
     <div id="bypass">Original</div>
     <div id="toast" role="status" aria-live="polite"><span></span><button hidden></button></div>
     <div id="zoombar">
@@ -8281,12 +8281,16 @@ var HDRB = null;
     const c = t.getContext('2d', { willReadFrequently: true }); c.drawImage(srcC, 0, 0);
     const NL = 8192, s2l = new Float32Array(256), fl = new Float32Array(NL + 1), l2b = new Uint8Array(4097);
     for (let i = 0; i < 256; i++) { const v = i / 255; s2l[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
-    for (let i = 0; i <= NL; i++) fl[i] = Math.pow(2, bodyK * Math.min(bodyCurve(l2sv(i / NL)), 0));
+    const ad = new Float32Array(NL + 1);
+    for (let i = 0; i <= NL; i++) {      // curva en brillo codificado; en luz lineal: multiplica donde hay luz y suma gris donde hay casi negro (así se levantan los negros)
+      const y = i / NL, y2 = s2lv(bodyE2(l2sv(y))), ratio = y > 1e-6 ? y2 / y : 0, t = Math.max(0, Math.min(1, (y - 0.004) / 0.026)), wv = t * t * (3 - 2 * t);
+      fl[i] = wv * ratio + (1 - wv); ad[i] = (1 - wv) * (y2 - y);
+    }
     for (let i = 0; i <= 4096; i++) l2b[i] = Math.max(0, Math.min(255, Math.round(255 * l2sv(i / 4096))));
     const im = c.getImageData(0, 0, w, h), d = im.data;
     for (let i = 0; i < d.length; i += 4) {
-      const r = s2l[d[i]], g = s2l[d[i + 1]], b = s2l[d[i + 2]], y = 0.2126 * r + 0.7152 * g + 0.0722 * b, f = fl[(y * NL + 0.5) | 0] * 4096;
-      d[i] = l2b[(r * f + 0.5) | 0]; d[i + 1] = l2b[(g * f + 0.5) | 0]; d[i + 2] = l2b[(b * f + 0.5) | 0];
+      const r = s2l[d[i]], g = s2l[d[i + 1]], b = s2l[d[i + 2]], y = 0.2126 * r + 0.7152 * g + 0.0722 * b, j = (y * NL + 0.5) | 0, f = fl[j], a = ad[j];
+      d[i] = l2b[Math.min(4096, Math.max(0, ((r * f + a) * 4096 + 0.5) | 0))]; d[i + 1] = l2b[Math.min(4096, Math.max(0, ((g * f + a) * 4096 + 0.5) | 0))]; d[i + 2] = l2b[Math.min(4096, Math.max(0, ((b * f + a) * 4096 + 0.5) | 0))];
     }
     c.putImageData(im, 0, 0);
     return new Promise(res => t.toBlob(res, 'image/jpeg', qual));
@@ -8294,14 +8298,26 @@ var HDRB = null;
   try { bodyK = Math.max(0, Math.min(1, (+localStorage.getItem('hdrBody') || 0) / 100)); } catch (e) {}
   const BODY_MIN = -0.78, BODY_MAX = 0.9;
   const bss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const bodyCurve = e => 0.9 * (1 - bss(0.08, 0.24, e)) - 0.77 * bss(0.2, 0.5, e) * (1 - bss(0.62, 0.9, e));
+  /* Curva de la base del HEIC de VSCO frente a su JPG SDR (brillo sRGB 0-255 → 0-255), mediana de IMG_3075 e IMG_3112: sombras levantadas, medios aplanados, luces empinadas. */
+  const TK = [[0,32],[21,34],[33,39],[45,46],[57,52],[69,59],[81,64],[93,70],[105,76],[117,83],[129,90],[141,99],[153,108.5],[165,122],[177,138],[189,158],[201,184],[213,214],[225,242],[237,249],[255,250]];
+  const GK = [[0,0.2],[0.1,0.2],[0.175,0.22],[0.25,0.28],[0.35,0.32],[0.45,0.37],[0.55,0.39],[0.65,0.39],[0.75,0.41],[0.85,0.48],[0.95,0.8],[1,1]];      // ganancia (pasos) según el brillo de la base de VSCO
+  const pl = (T, x) => { if (x <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (x <= T[i][0]) { const a = T[i - 1], b = T[i]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return T[T.length - 1][1]; };
+  const tcurve = e => pl(TK, e * 255) / 255, gshape = e => 1.3 * pl(GK, e);
+  const bodyE2 = e => e + bodyK * (tcurve(e) - e);
+  const s2lv = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   const l2sv = v => v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-  const bodyRange = () => ({ gmin: bodySigned ? BODY_MIN * bodyK : 0, gmax: gmax() + BODY_MAX * bodyK });
+  const bodyRange = () => ({ gmin: 0, gmax: gmax() * (1 - bodyK) + 1.3 * bodyK });
   const gmax = () => 1 * (+amt.value / 100);      // hdr37: el realce máximo es de 1 paso (×2) a intensidad 100 %, igual que en el prototipo
   /* ---------- HDR en vivo (WebGPU) ---------- */
   const gpu = { ok: false, tried: false, dev: null, ctx: null, cvg: null, pipe: null, ubuf: null, tex: null, bind: null, w: 0, h: 0 };
   const GWGSL = `
 struct U{gain:f32,body:f32,p1:f32,p2:f32};
+var<private> TX:array<f32,21>=array<f32,21>(0.0,21.0,33.0,45.0,57.0,69.0,81.0,93.0,105.0,117.0,129.0,141.0,153.0,165.0,177.0,189.0,201.0,213.0,225.0,237.0,255.0);
+var<private> TY:array<f32,21>=array<f32,21>(32.0,34.0,39.0,46.0,52.0,59.0,64.0,70.0,76.0,83.0,90.0,99.0,108.5,122.0,138.0,158.0,184.0,214.0,242.0,249.0,250.0);
+var<private> GX:array<f32,12>=array<f32,12>(0.0,0.1,0.175,0.25,0.35,0.45,0.55,0.65,0.75,0.85,0.95,1.0);
+var<private> GY:array<f32,12>=array<f32,12>(0.2,0.2,0.22,0.28,0.32,0.37,0.39,0.39,0.41,0.48,0.8,1.0);
+fn tcv(e:f32)->f32{let x=e*255.0;var r=TY[20];for(var i=1;i<21;i++){if(x<=TX[i]){r=TY[i-1]+(TY[i]-TY[i-1])*(x-TX[i-1])/(TX[i]-TX[i-1]);break;}}return r/255.0;}
+fn gsh(e:f32)->f32{var r=GY[11];for(var i=1;i<12;i++){if(e<=GX[i]){r=GY[i-1]+(GY[i]-GY[i-1])*(e-GX[i-1])/(GX[i]-GX[i-1]);break;}}return r;}
 fn bss(a:f32,b:f32,x:f32)->f32{let t=clamp((x-a)/(b-a),0.0,1.0);return t*t*(3.0-2.0*t);}
 @group(0)@binding(0) var<uniform> u:U;
 @group(0)@binding(1) var tex:texture_2d<f32>;
@@ -8314,7 +8330,13 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
   var c=s2l(s.rgb);
   let y=dot(c,vec3f(0.2126,0.7152,0.0722));
   let e=l2s(vec3f(y)).x;
-  let g=u.gain*smoothstep(0.30,1.0,y)+u.body*(0.9*(1.0-bss(0.08,0.24,e))-0.77*bss(0.2,0.5,e)*(1.0-bss(0.62,0.9,e)));
+  let k=u.body;
+  let e2=e+k*(tcv(e)-e);
+  let y2=s2l(vec3f(e2)).x;
+  let w=smoothstep(0.004,0.03,y);
+  let ratio=select(0.0,y2/y,y>0.000001);
+  c=max(c*(w*ratio+(1.0-w))+vec3f((1.0-w)*(y2-y)),vec3f(0.0));
+  let g=(1.0-k)*u.gain*smoothstep(0.30,1.0,y)+k*1.3*gsh(e2);
   c=c*exp2(g);
   let m=mat3x3f(vec3f(0.8225,0.0332,0.0171),vec3f(0.1774,0.9669,0.0724),vec3f(0.0,0.0,0.9108));
   c=l2s(m*c);
@@ -8439,9 +8461,8 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
       const al = d[i + 3] / 255;      // el marco sale transparente en el mapa: no recibe realce
       let v = Math.max(d[i], Math.round(w * 255 * al));
       if (bodyK > 0) {      // hdr41: el mapa pasa a llevar también el «cuerpo» (puede ser negativo): 0..255 = gmin..gmax
-        let b = bodyCurve(l2sv(Y[k])); if (!bodySigned && b < 0) b = 0;
-        const G = v / 255 * gmax() + bodyK * b * al;
-        v = Math.max(0, Math.min(255, Math.round(255 * (G - rg.gmin) / (rg.gmax - rg.gmin))));
+        const G = (1 - bodyK) * (v / 255 * gmax()) + bodyK * gshape(bodyE2(l2sv(Y[k]))) * al;      // hdr46: ganancia de VSCO según el brillo de la base
+        v = Math.max(0, Math.min(255, Math.round(255 * G / rg.gmax)));
       }
       d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
     }
