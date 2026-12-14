@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.14-hdr46">
+<meta name="app-version" content="2026.12.14-hdr47">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -8295,7 +8295,7 @@ var HDRB = null;
     c.putImageData(im, 0, 0);
     return new Promise(res => t.toBlob(res, 'image/jpeg', qual));
   }
-  try { bodyK = Math.max(0, Math.min(1, (+localStorage.getItem('hdrBody') || 0) / 100)); } catch (e) {}
+  bodyK = 1; try { const sv = localStorage.getItem('hdrBody2'); if (sv !== null) bodyK = Math.max(0, Math.min(1, (+sv || 0) / 100)); } catch (e) {}
   const BODY_MIN = -0.78, BODY_MAX = 0.9;
   const bss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   /* Curva de la base del HEIC de VSCO frente a su JPG SDR (brillo sRGB 0-255 → 0-255), mediana de IMG_3075 e IMG_3112: sombras levantadas, medios aplanados, luces empinadas. */
@@ -8578,7 +8578,7 @@ fn l2s(c:vec3f)->vec3f{let a=abs(c);let r=select(1.055*pow(a,vec3f(1.0/2.4))-vec
   bodyIn.value = Math.round(bodyK * 100); bodyShow();
   bodyIn.addEventListener('input', () => {
     bodyK = (+bodyIn.value) / 100; bodyShow();
-    try { localStorage.setItem('hdrBody', bodyIn.value); } catch (e) {}
+    try { localStorage.setItem('hdrBody2', bodyIn.value); } catch (e) {}
     if (gpu.ok) requestDraw(); else if (mode) { want = false; cache = null; hide(); stat.textContent = STALE; }
     try { libSchedule(); } catch (e) {}
   });
